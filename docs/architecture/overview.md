@@ -57,9 +57,16 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 - Lightweight command-line utility for manual verification, proxy diagnostics, and automated testing fixtures.
 - Interacts with `proxlyn-core` directly to validate proxy handshakes without requiring a GUI.
 
-### Windows Native Integration (Phase 2)
-- C/C++ or Rust Win32 bindings interfacing with Windows network subsystem.
-- Evaluates Windows Filtering Platform (WFP) `ALE_CONNECT_REDIRECT` layer for system-level transparent redirection in future milestones.
+### Windows Native Integration
+- Uses User-Mode Windows Filtering Platform (WFP) ALE connection redirection (`ALE_CONNECT_REDIRECT_V4` and `_V6`) per [ADR-0002](adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md).
+- Extracts original destination addresses via `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS` on accepted sockets.
+- Programmatically exempts Proxlyn's PID and upstream proxy clients to guarantee recursive loop avoidance.
+- For research evidence and reverse-engineering findings on Windows WFP architecture, refer to [`docs/research/`](../research/).
+
+### Architectural Decision Records
+- [ADR-0001: Native Rust and Win32 Architecture Selection](adr/ADR-0001-native-architecture-selection.md)
+- [ADR-0002: Windows Filtering Platform Interception, Original Destination Recovery, and Loop Prevention](adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md)
+- [ADR-0003: Command-Line and Configuration Credential Protection](adr/ADR-0003-cli-and-configuration-credential-protection.md)
 
 ### Desktop Management Console (Phase 3)
 - Native Windows UI (Win32 or lightweight WPF/C# decoupled via IPC) for configuration management, connection monitoring, and rule editing.
