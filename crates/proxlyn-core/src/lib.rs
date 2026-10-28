@@ -5,6 +5,14 @@
 #![deny(missing_docs)]
 #![deny(unsafe_code)]
 
+pub mod address;
+pub mod error;
+pub mod protocol;
+
+pub use address::TargetAddr;
+pub use error::ProxyError;
+pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig};
+
 /// Returns the current library version.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
