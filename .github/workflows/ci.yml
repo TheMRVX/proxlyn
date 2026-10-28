@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    name: Metadata & Validation
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate line endings and file integrity
+        shell: pwsh
+        run: |
+          Write-Host "Verifying repository structure and governance files..."
+          $requiredFiles = @(
+            "README.md",
+            "AGENTS.md",
+            "CONTRIBUTING.md",
+            "SECURITY.md",
+            "CHANGELOG.md",
+            "docs/README.md",
+            "docs/architecture/overview.md",
+            "docs/engineering/GIT_STRATEGY.md",
+            "docs/engineering/DEVELOPMENT_WORKFLOW.md",
+            "docs/engineering/CI_CD.md",
+            "docs/engineering/TESTING.md",
+            "docs/engineering/RELEASE_PROCESS.md",
+            ".github/PULL_REQUEST_TEMPLATE.md",
+            ".github/dependabot.yml"
+          )
+          foreach ($file in $requiredFiles) {
+            if (-not (Test-Path $file)) {
+              throw "Missing required governance file: $file"
+            }
+          }
+          Write-Host "All required governance files exist."
+
+  rust-checks:
+    name: Rust Windows Suite
+    runs-on: windows-latest
+    needs: [metadata]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for Cargo.toml presence
+        id: check-cargo
+        shell: pwsh
+        run: |
+          if (Test-Path "Cargo.toml") {
+            Write-Output "cargo_exists=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Output "cargo_exists=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install Rust toolchain
+        if: steps.check-cargo.outputs.cargo_exists == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust Cache
+        if: steps.check-cargo.outputs.cargo_exists == 'true'
+        uses: swatinem/rust-cache@v2
+
+      - name: Format Check
+        if: steps.check-cargo.outputs.cargo_exists == 'true'
+        run: cargo fmt --all -- --check
+
+      - name: Clippy Lint
+        if: steps.check-cargo.outputs.cargo_exists == 'true'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test Suite
+        if: steps.check-cargo.outputs.cargo_exists == 'true'
+        run: cargo test --workspace --locked
+
+      - name: Build Check
+        if: steps.check-cargo.outputs.cargo_exists == 'true'
+        run: cargo build --workspace --locked

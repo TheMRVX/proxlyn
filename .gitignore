@@ -1,0 +1,32 @@
+# Rust
+/target
+**/*.rs.bk
+Cargo.lock.dist
+
+# Worktrees & agent workspaces
+.worktrees/
+worktrees/
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# IDE and editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Operating system artifacts
+Thumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+
+# Build and crash dumps
+*.pdb
+*.dmp
+*.log
