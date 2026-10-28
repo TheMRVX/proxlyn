@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Minimal Rust workspace containing `proxlyn-core` and `proxlyn-cli` with low-resource compilation profiles (#2).
 - Repository governance, engineering strategy, and CI/CD quality gates.
 - Persistent agent guidelines in `AGENTS.md`.
 - Architecture Decision Record `ADR-0001` establishing the native Rust and Win32 architecture.
