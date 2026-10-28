@@ -65,20 +65,50 @@ async fn main() -> ExitCode {
             username,
             password,
             timeout_secs,
-        } => match run_test_proxy(proxy, target, username, password, timeout_secs).await {
-            Ok(latency) => {
-                println!("[SUCCESS] Upstream proxy verification succeeded.");
-                println!(
-                    "Handshake latency: {:.2} ms",
-                    latency.as_secs_f64() * 1000.0
-                );
-                ExitCode::SUCCESS
+        } => {
+            let effective_password = resolve_proxy_password(password);
+            match run_test_proxy(proxy, target, username, effective_password, timeout_secs).await {
+                Ok(latency) => {
+                    println!("[SUCCESS] Upstream proxy verification succeeded.");
+                    println!(
+                        "Handshake latency: {:.2} ms",
+                        latency.as_secs_f64() * 1000.0
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("[ERROR] Proxy verification failed: {err}");
+                    ExitCode::FAILURE
+                }
             }
-            Err(err) => {
-                eprintln!("[ERROR] Proxy verification failed: {err}");
-                ExitCode::FAILURE
-            }
-        },
+        }
+    }
+}
+
+/// Resolves the proxy password securely.
+///
+/// Priority:
+/// 1. Explicit CLI argument (with security warning emitted to stderr).
+/// 2. `PROXLYN_PROXY_PASSWORD` environment variable.
+/// 3. None.
+fn resolve_proxy_password(cli_password: Option<String>) -> Option<String> {
+    resolve_proxy_password_from_source(cli_password, |k| std::env::var(k).ok())
+}
+
+fn resolve_proxy_password_from_source<F>(
+    cli_password: Option<String>,
+    env_lookup: F,
+) -> Option<String>
+where
+    F: FnOnce(&str) -> Option<String>,
+{
+    if let Some(pass) = cli_password {
+        eprintln!(
+            "[SECURITY WARNING] Passing proxy passwords via CLI arguments can expose credentials in process lists, audit logs, and shell history. Consider using the PROXLYN_PROXY_PASSWORD environment variable instead."
+        );
+        Some(pass)
+    } else {
+        env_lookup("PROXLYN_PROXY_PASSWORD")
     }
 }
 
@@ -167,5 +197,31 @@ mod tests {
             "5",
         ]);
         assert!(cli.is_ok());
+    }
+
+    #[test]
+    fn test_resolve_proxy_password_cli_precedence() {
+        let pass = resolve_proxy_password_from_source(Some("cli_secret".to_string()), |_| {
+            Some("env_secret".to_string())
+        });
+        assert_eq!(pass, Some("cli_secret".to_string()));
+    }
+
+    #[test]
+    fn test_resolve_proxy_password_env_fallback() {
+        let pass = resolve_proxy_password_from_source(None, |k| {
+            if k == "PROXLYN_PROXY_PASSWORD" {
+                Some("env_secret".to_string())
+            } else {
+                None
+            }
+        });
+        assert_eq!(pass, Some("env_secret".to_string()));
+    }
+
+    #[test]
+    fn test_resolve_proxy_password_none() {
+        let pass = resolve_proxy_password_from_source(None, |_| None);
+        assert_eq!(pass, None);
     }
 }
