@@ -1,0 +1,16 @@
+[package]
+name = "proxlyn-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+tokio = { version = "1.44", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
+thiserror = "2.0"
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1.44", features = ["full"] }
