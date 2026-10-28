@@ -47,6 +47,18 @@ cargo check --workspace -j 2
 cargo test --workspace -j 2
 ```
 
+### CLI Proxy Verification
+
+Verify connectivity through an upstream SOCKS5 proxy:
+
+```powershell
+# Anonymous SOCKS5 proxy
+cargo run -p proxlyn-cli -- test-proxy --proxy 127.0.0.1:1080 --target api.github.com:443
+
+# Authenticated SOCKS5 proxy
+cargo run -p proxlyn-cli -- test-proxy --proxy 10.0.0.1:1080 --target 1.1.1.1:80 --username myuser --password mypass
+```
+
 ## Governance and Workflow
 
 Proxlyn follows a strict GitHub-first engineering workflow:
