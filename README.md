@@ -55,7 +55,11 @@ Verify connectivity through an upstream SOCKS5 proxy:
 # Anonymous SOCKS5 proxy
 cargo run -p proxlyn-cli -- test-proxy --proxy 127.0.0.1:1080 --target api.github.com:443
 
-# Authenticated SOCKS5 proxy
+# Authenticated SOCKS5 proxy (recommended: supply password via environment variable)
+$env:PROXLYN_PROXY_PASSWORD = "mypass"
+cargo run -p proxlyn-cli -- test-proxy --proxy 10.0.0.1:1080 --target 1.1.1.1:80 --username myuser
+
+# Alternatively pass via CLI argument (triggers security warning)
 cargo run -p proxlyn-cli -- test-proxy --proxy 10.0.0.1:1080 --target 1.1.1.1:80 --username myuser --password mypass
 ```
 
