@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `DestinationIdentity`, `HostnameConfidence`, and `HostnameProvenance` abstractions in `proxlyn-core` resolving the hostname-matching gap between transparent WFP interception and domain rules (#19).
+- Rule evaluation engine (`RuleEngine`, `Rule`, `ApplicationMatcher`, `TargetMatcher`, `PortMatcher`, `RuleAction`) with deterministic first-match precedence and protection against false domain matching on shared IPs (#19).
 - Reverse-engineering research suite utilizing REA MCP and GNU objdump to analyze Proxifier PE binaries, WFP callout driver, and XML profiles (#13).
 - Architecture Decision Records `ADR-0002` (Dual-component WFP interception, original destination recovery, and loop prevention) and `ADR-0003` (CLI and config credential protection).
 - Command-line diagnostic tool `proxlyn-cli test-proxy` for verifying upstream proxy connectivity and measuring handshake latency (#6).
@@ -21,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub issue templates, pull request template, and Dependabot configuration.
 
 ### Changed
+- Corrected WFP API identifiers in `ADR-0002`, `overview.md`, and gap analysis (`remoteAddressAndPort`, `localRedirectTargetPID`, `localRedirectHandle`, removing nonexistent `FWP_ACTION_REDIRECT`, `localRedirectAddress`, `localRedirectPort`) (#19).
+- Reconciled PE import table counts in `PROXIFIER_NATIVE_ANALYSIS.md` to match exact binary extraction counts (26 `fwpkclnt.sys`, 15 `ntoskrnl.exe`, 7 `NDIS.SYS`, 4 `WDFLDR.SYS`, 3 `WppRecorder.sys`) (#19).
+- Documented WDM vs KMDF driver framework selection, driver lifecycle/fail-safe watchdog, and GitHub Check Runs vs legacy status verification in `ADR-0002` and research docs (#19).
 - Corrected WFP architecture in `ADR-0002` and gap analysis to a dual-component model (KMDF callout driver + user-mode proxy service) adhering to Microsoft WFP specifications (#17).
 - Clarified original destination recovery via `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT` and loop prevention via `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` (#17).
 - Documented verified complete PE import tables for `ProxifierDrv.sys` and `Proxifier.exe`, Authenticode signature validation, and standardized evidence classifications (#17).

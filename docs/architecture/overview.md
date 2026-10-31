@@ -11,12 +11,13 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 │               Windows Applications                     │
 │         (Browsers, CLI tools, Game clients)            │
 └──────────────────────────┬─────────────────────────────┘
-                           │ TCP Connect (SYN)
+                           │ TCP connect request
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │      Windows Filtering Platform (Kernel Callout)       │
 │      ProxlynDrv.sys (ALE_CONNECT_REDIRECT_V4/V6)       │
-│  - Redirects socket target to 127.0.0.1:local_port     │
+│  - Modifies remoteAddressAndPort to loopback proxy port│
+│  - Sets localRedirectTargetPID and localRedirectHandle │
 │  - Attaches localRedirectContext (orig IP/Port/PID)    │
 └──────────────────────────┬─────────────────────────────┘
                            │ Redirected Local Connection
@@ -24,11 +25,13 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 ┌────────────────────────────────────────────────────────┐
 │               Proxlyn Core / Service (Rust)            │
 │  ┌──────────────────────────────────────────────────┐  │
-│  │ Destination Recovery: SIO_QUERY_WFP_CONTEXT      │  │
+│  │ SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT        │  │
+│  │ (Recovers original destination context)          │  │
 │  ├──────────────────────────────────────────────────┤  │
-│  │ Loop Prevention: SIO_SET_WFP_RECORDS             │  │
+│  │ SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS          │  │
+│  │ (Applies opaque record to prevent loops)         │  │
 │  ├──────────────────────────────────────────────────┤  │
-│  │ Rule Engine: Process Path, Dest IP/CIDR, Port    │  │
+│  │ Rule Engine: DestinationIdentity, Path, Port     │  │
 │  ├──────────────────────────────────────────────────┤  │
 │  │ Proxy Protocols: SOCKS5 (RFC 1928), HTTP CONNECT │  │
 │  ├──────────────────────────────────────────────────┤  │
@@ -55,7 +58,7 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 - Manages upstream proxy connections, protocol handshakes, credential handling, and socket forwarding.
 - Houses the deterministic rule evaluation engine matching against:
   - Process executable name / path.
-  - Target destination IP address or CIDR range.
+  - Target `DestinationIdentity` (trusted hostnames, IP/CIDR ranges, and ambiguous candidate hostnames).
   - Target destination port or port ranges.
   - Action types: `Direct`, `Proxy`, or `Block`.
 
@@ -65,8 +68,8 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 
 ### Windows Native Integration (`ProxlynDrv.sys` & Service)
 - Adopts a dual-component architecture per [ADR-0002](adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md):
-  - **Kernel Callout Driver (`ProxlynDrv.sys`):** Hooks `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `_V6` to redirect matching flows to loopback and attaches destination metadata to `localRedirectContext`.
-  - **User-Mode Proxy Service (`proxlyn-service`):** Recovers original destinations using `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT` and tags outbound sockets using `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` to prevent redirection loops.
+  - **Kernel Callout Driver (`ProxlynDrv.sys`):** Hooks `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `_V6` to redirect matching flows to loopback by modifying `remoteAddressAndPort` in `FWPS_CONNECT_REQUEST0`, assigning `localRedirectTargetPID` and `localRedirectHandle`, and attaching original destination metadata to `localRedirectContext`.
+  - **User-Mode Proxy Service (`proxlyn-service`):** Recovers original destination context using `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT` and applies the opaque tracking record to outbound sockets using `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` to prevent redirection loops.
 - Programmatically exempts Proxlyn's PID and upstream proxy clients to guarantee recursive loop avoidance.
 - For research evidence and reverse-engineering findings on Windows WFP architecture, refer to [`docs/research/`](../research/).
 

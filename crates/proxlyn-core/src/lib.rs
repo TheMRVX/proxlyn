@@ -7,12 +7,19 @@
 
 pub mod address;
 pub mod error;
+pub mod identity;
 pub mod protocol;
+pub mod rule;
 pub mod socks5;
 
 pub use address::TargetAddr;
 pub use error::ProxyError;
+pub use identity::{DestinationIdentity, HostnameConfidence, HostnameProvenance};
 pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig};
+pub use rule::{
+    ApplicationMatcher, ConnectionContext, DomainPattern, IpNetworkMatcher, PortMatcher, Rule,
+    RuleAction, RuleEngine, TargetMatcher,
+};
 pub use socks5::Socks5Client;
 
 /// Returns the current library version.
