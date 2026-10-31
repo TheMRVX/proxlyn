@@ -30,45 +30,72 @@ Inspection of `Driver\ProxifierDrv.inf` confirms the driver registration paramet
 - **Dependencies:** `BFE` (Windows Base Filtering Engine)
 
 ### 2.2. Verified Complete PE Import Tables (`STATIC_BINARY_OBSERVATION`)
-Static extraction and cross-verification using GNU `objdump -p` and `pefile` reveals the complete set of dynamically bound kernel libraries and APIs:
+Static extraction via GNU `objdump -p` and Python `pefile` directly against `ProxifierDrv.sys` confirms the exact set of imported dynamically bound kernel libraries and APIs (every imported function is enumerated below):
 
-#### 1. `fwpkclnt.sys` (Windows Filtering Platform Kernel Client — 26 APIs)
-- **Connection Redirection:**
-  - `FwpsRedirectHandleCreate0` / `FwpsRedirectHandleDestroy0`: Allocates and destroys connection redirection handles.
-  - `FwpsQueryConnectionRedirectState0`: Queries whether a flow has already been redirected by another filter or by the driver itself, preventing recursive redirection loops in kernel space.
-- **Classification & Writable Layer Modification:**
-  - `FwpsAcquireWritableLayerDataPointer0`: Obtains a writable pointer to layer-specific structures (specifically `FWPS_CONNECT_REQUEST0` at the ALE connect redirect layer).
-  - `FwpsApplyModifiedLayerData0`: Commits rewritten socket target addresses.
-  - `FwpsAcquireClassifyHandle0` / `FwpsReleaseClassifyHandle0`
-  - `FwpsPendClassify0` / `FwpsCompleteClassify0`: Enables asynchronous classification where decision logic is pended pending user-mode or worker thread processing.
-- **Callout Registration & Lifecycle:**
-  - `FwpsCalloutRegister1` / `FwpsCalloutUnregisterById0`
-- **Filter & Engine Management:**
-  - `FwpmEngineOpen0` / `FwpmEngineClose0`
-  - `FwpmSubLayerAdd0`
-  - `FwpmCalloutAdd0` / `FwpmCalloutDeleteById0`
-  - `FwpmFilterAdd0` / `FwpmFilterDeleteById0`
-  - `FwpmTransactionBegin0` / `FwpmTransactionCommit0` / `FwpmTransactionAbort0`
-- **Flow & Context Management:**
-  - `FwpsFlowAssociateContext0` / `FwpsFlowRemoveContext0`: Associates arbitrary driver context tracking state with active transport flows.
-- **Packet & Datagram Injection:**
-  - `FwpsInjectionHandleCreate0` / `FwpsInjectionHandleDestroy0`
-  - `FwpsInjectTransportSendAsync0`: Injects transport layer packets asynchronously into the network stack.
-  - `FwpsQueryPacketInjectionState0`: Detects whether a packet was previously injected by self (`FWPS_PACKET_PREVIOUSLY_INJECTED_BY_SELF`).
+#### 1. `fwpkclnt.sys` (Windows Filtering Platform Kernel Client — Exactly 26 APIs)
+1. `FwpsInjectTransportSendAsync0`
+2. `FwpsInjectTransportReceiveAsync0`
+3. `FwpsQueryPacketInjectionState0`
+4. `FwpsFlowAssociateContext0`
+5. `FwpsFlowRemoveContext0`
+6. `FwpsFreeNetBufferList0`
+7. `FwpsReleaseClassifyHandle0`
+8. `FwpsPendClassify0`
+9. `FwpsCompleteClassify0`
+10. `FwpsAcquireWritableLayerDataPointer0`
+11. `FwpsApplyModifiedLayerData0`
+12. `FwpsAllocateNetBufferAndNetBufferList0`
+13. `FwpsCalloutRegister1`
+14. `FwpsCalloutUnregisterByKey0`
+15. `FwpsInjectionHandleCreate0`
+16. `FwpsInjectionHandleDestroy0`
+17. `FwpsRedirectHandleCreate0`
+18. `FwpsRedirectHandleDestroy0`
+19. `FwpmEngineOpen0`
+20. `FwpmEngineClose0`
+21. `FwpmProviderAdd0`
+22. `FwpmSubLayerAdd0`
+23. `FwpmCalloutAdd0`
+24. `FwpmFilterAdd0`
+25. `FwpsQueryConnectionRedirectState0`
+26. `FwpsAcquireClassifyHandle0`
 
-#### 2. `ntoskrnl.exe` (Windows Kernel Executive — 15 APIs)
-- **Memory Management:** `ExAllocatePoolWithTag`, `ExFreePoolWithTag`.
-- **Synchronization:** `KeInitializeSpinLock`, `KeAcquireSpinLockRaiseToDpc`, `KeReleaseSpinLock`.
-- **Device & Link Lifecycle:** `IoCreateDevice`, `IoDeleteDevice`, `IoCreateSymbolicLink`, `IoDeleteSymbolicLink`.
-- **I/O Handling:** `IofCompleteRequest`.
-- **Strings & Debugging:** `RtlInitUnicodeString`, `DbgPrint`.
+#### 2. `ntoskrnl.exe` (Windows Kernel Executive — Exactly 15 APIs)
+1. `KeAcquireInStackQueuedSpinLock`
+2. `IoWMIRegistrationControl`
+3. `RtlGetVersion`
+4. `MmGetSystemRoutineAddress`
+5. `RtlInitUnicodeString`
+6. `PsGetCurrentThreadId`
+7. `IoFreeMdl`
+8. `IoAllocateMdl`
+9. `MmBuildMdlForNonPagedPool`
+10. `ExFreePoolWithTag`
+11. `RtlCopyUnicodeString`
+12. `ExAllocatePoolWithTag`
+13. `KeQueryUnbiasedInterruptTime`
+14. `KeReleaseInStackQueuedSpinLock`
+15. `KeInitializeSpinLock`
 
-#### 3. `NDIS.SYS` (Network Driver Interface Specification — 7 APIs)
-- `NdisAllocateNetBufferListPool`, `NdisFreeNetBufferListPool`, `NdisAllocateNetBufferAndNetBufferList`, `NdisFreeNetBufferList`.
+#### 3. `NDIS.SYS` (Network Driver Interface Specification — Exactly 7 APIs)
+1. `NdisRetreatNetBufferDataStart`
+2. `NdisAllocateNetBufferListPool`
+3. `NdisFreeNetBufferListPool`
+4. `NdisAllocateGenericObject`
+5. `NdisGetDataBuffer`
+6. `NdisAdvanceNetBufferDataStart`
+7. `NdisFreeGenericObject`
 
-#### 4. `WppRecorder.sys` & `WDFLDR.SYS` (Diagnostics & KMDF Framework)
-- `WppRecorder.sys` (3 APIs): `WppAutoLogStart`, `WppAutoLogStop`, `WppAutoLogTrace`.
-- `WDFLDR.SYS` (4 APIs): `WdfVersionBind`, `WdfVersionUnbind`, `WdfVersionBindClass`, `WdfVersionUnbindClass`.
+#### 4. `WppRecorder.sys` (Software Tracing — Exactly 3 APIs)
+1. `WppAutoLogStart`
+2. `WppAutoLogStop`
+3. `WppAutoLogTrace`
+
+#### 5. `WDFLDR.SYS` (KMDF Framework Loader — Exactly 4 APIs)
+1. `WdfVersionUnbind`
+2. `WdfVersionBindClass`
+3. `WdfVersionUnbindClass`
+4. `WdfVersionBind`
 
 ### 2.3. WFP Layers and Filtering Callouts (`STATIC_BINARY_OBSERVATION` + `MICROSOFT_DOCUMENTATION`)
 String tables extracted from `ProxifierDrv.sys` confirm the exact WFP filtering layers:
@@ -80,19 +107,23 @@ String tables extracted from `ProxifierDrv.sys` confirm the exact WFP filtering 
 
 ### 3.1. Kernel Driver Communication (`STATIC_BINARY_OBSERVATION` + `INFERENCE`)
 - **Device Symlink:** `\\.\ProxifierDrv`
-- **APIs:** `KERNEL32.dll!DeviceIoControl`, `CreateFileW`, `CloseHandle`.
+- **APIs:** `KERNEL32.dll!DeviceIoControl`, `CreateFileW`, `CloseHandle` (from 224 total imports in `KERNEL32.dll`).
 - **Inferred Role:** The user-mode engine opens a handle to `\\.\ProxifierDrv` to exchange control messages, retrieve redirected flow events, and monitor active connections (`Driver statistics: activeFlowCount=`).
 
 ### 3.2. Inter-Process Communication (IPC) (`STATIC_BINARY_OBSERVATION` + `INFERENCE`)
 - **Named Pipe:** `\\.\pipe\proxifier`
-- **APIs:** `CreateNamedPipeW`, `ConnectNamedPipe`, `DisconnectNamedPipe`.
+- **APIs:** `CreateNamedPipeW`, `ConnectNamedPipe` (from `KERNEL32.dll`).
 - **Inferred Role:** Synchronizes settings, event telemetry, and control signals between the graphical user interface, the command line interface, and the background service worker.
 
 ### 3.3. Windows Service Integration (`STATIC_BINARY_OBSERVATION`)
 - `ServiceManager.exe` imports `ADVAPI32.dll` (`CreateServiceW`, `OpenServiceW`, `StartServiceW`) to register `Proxifier.exe` as a persistent background service.
-- `Proxifier.exe` imports `StartServiceCtrlDispatcherW`, `RegisterServiceCtrlHandlerExW`, and `SetServiceStatus`, allowing the binary to operate either as an interactive desktop GUI application or as a headless Windows Service (`ServiceProfile.ppx`).
+- `Proxifier.exe` imports service control routines from `ADVAPI32.dll` (out of 26 total imports):
+  - `StartServiceCtrlDispatcherW`
+  - `RegisterServiceCtrlHandlerExW`
+  - `SetServiceStatus`
+  This allows the binary to operate either as an interactive desktop GUI application or as a headless Windows Service (`ServiceProfile.ppx`).
 
 ### 3.4. Winsock and Networking Stack (`STATIC_BINARY_OBSERVATION` + `MICROSOFT_DOCUMENTATION`)
-`Proxifier.exe` routes intercepted traffic through standard Winsock APIs:
-- `WS2_32.dll!WSASocketW`, `WSAIoctl`, `WSAAccept`, `connect`, `send`, `recv`, `select`.
+`Proxifier.exe` imports 39 APIs from `WS2_32.dll`. Key representative functions include:
+- `WSASocketW`, `WSAIoctl`, `WSAAccept`, `connect`, `WSASend`, `WSARecv`, `WSAStartup`, `WSAGetLastError`, `__WSAFDIsSet`.
 - Local redirection targets loopback listeners (`127.0.0.1` / `::1`), which then negotiate upstream SOCKS5 or HTTP CONNECT tunnels.
