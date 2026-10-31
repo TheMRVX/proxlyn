@@ -1,39 +1,47 @@
-# ADR-0002: Windows Filtering Platform Interception, Original Destination Recovery, and Loop Prevention
+# ADR-0002: Dual-Component WFP Interception, Original Destination Recovery, and Loop Prevention
 
 ## Status
 Accepted
 
 ## Date
-2026-10-28
+2026-10-28 (Updated: 2026-10-31)
 
 ## Context
-Proxlyn requires an application-level network interception mechanism on Windows to route outbound socket connections according to configured proxy rules.
+Proxlyn requires an application-level network interception mechanism on Windows to transparently route outbound application socket connections according to configured proxy rules.
 
-Investigation of Proxifier via REA revealed that it relies on a WHQL-certified kernel callout driver (`ProxifierDrv.sys`) hooking `FWPS_LAYER_ALE_CONNECT_REDIRECT_V4` and `_V6` via `fwpkclnt.sys`.
+Investigation of Proxifier confirmed that it utilizes a WHQL-certified Windows Filtering Platform (WFP) kernel callout driver (`ProxifierDrv.sys`) registered under the `BFE` service, hooking `ALE_CONNECT_REDIRECT` layers via `fwpkclnt.sys`.
 
-However, developing and deploying a third-party kernel-mode driver introduces significant engineering overhead:
-1. Requires Microsoft WHQL attestation signing and Extended Validation (EV) hardware code-signing certificates.
-2. Kernel code bugs result in Windows Blue Screen of Death (BSOD) system crashes.
-3. Local development and automated GitHub Actions testing cannot install unsigned kernel drivers without test-signing mode.
-
-On modern Windows (Windows 10 version 1809+, Windows 11), the Base Filtering Engine (BFE) provides **User-Mode WFP Connection Redirection** (`FWP_ACTION_REDIRECT`), enabling user-mode services with administrative rights to redirect connections to a local proxy listener without custom kernel drivers.
-
-Additionally, two core challenges must be resolved:
-1. **Original Destination Recovery:** When WFP redirects a socket to a local proxy listener (e.g., `127.0.0.1:local_port`), the local listener sees the connection as originating from and destined to loopback. The original target address must be recovered to make routing decisions.
-2. **Recursive Redirection Loops:** When the proxy router or an upstream proxy process makes an outbound connection, that connection must not be intercepted and redirected into itself.
+An earlier hypothesis suggested that modern Windows might permit transparent connection redirection entirely from user-mode without a kernel driver. However, authoritative Microsoft WFP architecture documentation establishes that:
+1. While user-mode applications can create filters via the Base Filtering Engine (`FwpmFilterAdd0`), connection redirection (`FWP_ACTION_REDIRECT`) at `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `FWPM_LAYER_ALE_CONNECT_REDIRECT_V6` **strictly requires a kernel-mode callout driver**.
+2. Rewriting the target address requires invoking `FwpsAcquireWritableLayerDataPointer0` in the driver's `classifyFn` to modify `FWPS_CONNECT_REQUEST0` (`localRedirectAddress` and `localRedirectPort`), followed by `FwpsApplyModifiedLayerData0`. These APIs exist solely in kernel space (`fwpkclnt.sys`).
+3. When an accepted socket is handed to the local proxy server, `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS` returns an *opaque tracking blob* used for loop prevention, **not** the decoded destination address. The original destination must be passed by the callout driver via `localRedirectContext` in `FWPS_CONNECT_REQUEST0` and retrieved by user mode via `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`.
 
 ## Decision
-1. **User-Mode WFP Redirection:** Proxlyn will adopt user-mode WFP ALE redirection (`FWP_ACTION_REDIRECT`) on the `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `FWPM_LAYER_ALE_CONNECT_REDIRECT_V6` layers, avoiding premature kernel-mode driver development.
-2. **Original Destination Recovery via Winsock IOCTL:** The Proxlyn local routing listener will query the accepted socket using `WSAIoctl` with `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS` to retrieve the original destination address and port.
-3. **Loop Prevention via PID Exemption:** Proxlyn will programmatically exclude its own process ID (`std::process::id()`) and configured upstream proxy process IDs from WFP redirect filter conditions using `FWPM_CONDITION_ALE_APP_ID` and process identifier filters.
+
+1. **Dual-Component Architecture:** Proxlyn will adopt a two-tier architecture:
+   - **Kernel Callout Driver (`ProxlynDrv.sys`):** A lightweight KMDF driver registering callouts at `ALE_CONNECT_REDIRECT_V4` and `_V6`. It intercepts connection attempts, rewrites the destination to the local Proxlyn loopback port, attaches original target metadata in `localRedirectContext`, and permits the modified connection.
+   - **User-Mode Proxy Service (`proxlyn-service`):** A native Rust service that listens on loopback, handles accepted connections, evaluates rules, and forwards traffic.
+
+2. **Original Destination Recovery via `localRedirectContext`:**
+   - The kernel driver populates a structured `PROXLYN_REDIRECT_CONTEXT` (containing process ID, destination IP, and destination port) into `FWPS_CONNECT_REQUEST0::localRedirectContext`.
+   - The user-mode service invokes `WSAIoctl` with `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT` on the accepted socket to retrieve this structure.
+
+3. **Multi-Tier Loop Prevention:**
+   - **Redirect Record Attachment:** The user-mode service queries `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS` on the accepted socket and applies the opaque blob to its outbound socket using `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS`. In kernel space, `FwpsQueryConnectionRedirectState0` recognizes the flow as `FWPS_CONNECTION_REDIRECTED_BY_SELF` and prevents secondary redirection.
+   - **Process ID Exemption:** The driver inspects `FWPS_METADATA_FIELD_PROCESS_ID` and bypasses redirection for Proxlyn itself and designated upstream proxy daemons.
+
+4. **Phased Roadmap Strategy:**
+   - Milestones 1–3 focus entirely on pure user-space protocol implementations (SOCKS5, Rule Matching Engine, HTTP CONNECT) with mock socket harnesses, deferring driver development to Milestone 5.
+   - Milestone 5 will deliver `ProxlynDrv.sys` using the Windows Driver Kit (WDK) with test-signing support for development.
 
 ## Consequences
+
 ### Positive
-- Zero kernel driver installation or WHQL driver signing hurdles.
-- Development and CI testing can run safely in standard user environments without BSOD risk.
-- Native, high-performance packet interception built into Windows networking.
-- Original destination IP and port are reliably recovered per Microsoft specification.
+- Fully aligned with authoritative Microsoft WFP architecture and Winsock specifications.
+- Eliminates inaccurate architectural assumptions regarding user-mode redirection.
+- Establishes a clear, robust mechanism for original destination recovery and loop prevention.
+- Allows user-mode protocol and rule engine engineering to proceed immediately without driver development friction.
 
 ### Negative / Trade-offs
-- Setting up WFP filters requires administrative privileges (`Run as Administrator` or a background Windows Service).
-- Raw packet-level tampering (outside TCP/UDP flow redirection) is restricted compared to kernel callout drivers.
+- Milestone 5 requires Windows Driver Kit (WDK) tooling and administrative privileges to install.
+- Production driver distribution requires Microsoft WHQL attestation or EV code signing. Local development requires Windows test-signing mode (`bcdedit /set testsigning on`).
