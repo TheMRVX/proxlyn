@@ -2,11 +2,12 @@
 
 ## 1. Executive Summary
 
-Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) architectural analysis have identified four critical engineering areas required to transition Proxlyn from a protocol client MVP to a fully functional application-level Windows proxy router:
+Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) architectural analysis have identified five critical engineering areas required to transition Proxlyn from a protocol client MVP to a fully functional application-level Windows proxy router:
 1. **Dual-Component WFP Interception Architecture (Kernel Callout + User-Mode Service)**
 2. **Original Destination Recovery via `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`**
 3. **Loop Prevention via `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` & PID Filtering**
-4. **Deterministic Sequential Rule Matching Engine**
+4. **Deterministic Sequential Rule Matching Engine and `DestinationIdentity` Contract**
+5. **DNS Observation and Hostname Correlation Strategy**
 
 ## 2. Detailed Gap Analysis
 
@@ -14,22 +15,27 @@ Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) arch
 - **Observed Proxifier Implementation:** Proxifier utilizes a WHQL-certified kernel callout driver (`ProxifierDrv.sys`) registered under the `BFE` service, hooking `ALE_CONNECT_REDIRECT_V4/V6` and `DATAGRAM_DATA_V4/V6`.
 - **Microsoft WFP Architectural Constraint:**
   - In Windows, transparent ALE connection redirection cannot be performed purely in user mode.
-  - While a user-mode application can open a Base Filtering Engine session (`FwpmEngineOpen0`) and install filters, the redirection action (`FWP_ACTION_REDIRECT`) at `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `_V6` strictly requires a **Kernel-Mode Callout Driver**.
-  - Specifically, altering the destination socket address requires calling `FwpsAcquireWritableLayerDataPointer0` on the classify context to modify `FWPS_CONNECT_REQUEST0` (`localRedirectAddress` and `localRedirectPort`), followed by `FwpsApplyModifiedLayerData0`. These APIs exist solely in `fwpkclnt.sys` (Kernel Mode).
-- **Proxlyn Architecture Decision:**
-  - Proxlyn adopts a **dual-component architecture**:
-    1. **Kernel Callout Driver (`ProxlynDrv.sys`):** A minimal KMDF WFP callout driver. It registers callouts at `ALE_CONNECT_REDIRECT_V4/V6`, rewrites connection destinations to Proxlyn's local proxy port, attaches the original destination IP/port/PID in `localRedirectContext`, and commits the layer data.
-    2. **User-Mode Proxy Service (`proxlyn-service` / `proxlyn-core`):** An asynchronous Rust service listening on a loopback port. It accepts redirected connections, recovers original target parameters via Winsock IOCTLs, evaluates user rules, and tunnels traffic to upstream proxies.
-  - Development is phased to maximize velocity: core proxy protocols (SOCKS5, HTTP CONNECT) and the rule matching engine are developed and verified in user-space first, followed by the local routing server and driver integration.
+  - While a user-mode application can open a Base Filtering Engine session (`FwpmEngineOpen0`) and install filters with action types `FWP_ACTION_CALLOUT_TERMINATING` or `FWP_ACTION_CALLOUT_INSPECTION`, the actual redirection occurs inside the **Kernel-Mode Callout Driver**. There is no constant named `FWP_ACTION_REDIRECT`.
+  - Destination modification requires the callout's `classifyFn` to invoke `FwpsAcquireWritableLayerDataPointer0` to obtain a writable pointer to `FWPS_CONNECT_REQUEST0`.
+  - In `FWPS_CONNECT_REQUEST0`:
+    - The destination address and port are rewritten via the documented member **`remoteAddressAndPort`** (type `SOCKADDR_STORAGE`), setting it to `127.0.0.1:local_proxy_port` or `[::1]:local_proxy_port`. (Members named `localRedirectAddress` or `localRedirectPort` do not exist).
+    - The target process is identified by setting **`localRedirectTargetPID`** to the process ID of the local proxy service.
+    - Redirection tracking is established by assigning **`localRedirectHandle`**, obtained from `FwpsRedirectHandleCreate0`.
+    - Original target metadata is attached to **`localRedirectContext`** (with length `localRedirectContextSize`).
+    - Changes are committed by invoking `FwpsApplyModifiedLayerData0`, and the classify result is permitted (`classifyOut->actionType = FWP_ACTION_PERMIT`).
+- **Framework Selection (KMDF vs. WDM):**
+  - Microsoft supports WFP callouts using either KMDF or WDM.
+  - While WDM allows an ultra-minimal binary without framework dependencies, KMDF provides managed object lifetimes (`WDFDEVICE`, `WDFQUEUE`), built-in synchronization, and standard PnP/Power handling.
+  - **Decision:** Proxlyn selects KMDF for `ProxlynDrv.sys` to maintain stability and prevent concurrency defects under heavy multi-threaded network I/O.
 
 ### 2.2. Original Destination Recovery vs. Redirect Records
 - **The Redirection Challenge:**
   When an application's outbound socket (e.g., `curl.exe -> 93.184.216.34:80`) is redirected by WFP to Proxlyn's local loopback listener (`127.0.0.1:19800`), the accepted TCP socket sees the remote peer as `127.0.0.1`, concealing the actual destination.
 - **Clarification of Microsoft Winsock IOCTLs:**
   - **`SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`:**
-    This IOCTL returns an *opaque tracking BLOB* generated by WFP for the redirected connection. It is **not** an IP/port data structure and cannot be directly parsed for the destination address. Instead, this BLOB is passed to `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` on Proxlyn's outbound socket to inform WFP that the outbound traffic is part of the proxied session.
+    Returns an *opaque tracking BLOB* generated by WFP for the redirected connection. It is **not** an IP/port data structure. It is passed to `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` on Proxlyn's outbound socket to inform WFP that the outbound traffic belongs to the redirected session, preventing recursive redirection loops (`FwpsQueryConnectionRedirectState0`).
   - **`SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`:**
-    This IOCTL retrieves the *caller-defined context* buffer (`localRedirectContext`) that the kernel callout driver attached to `FWPS_CONNECT_REQUEST0` during classify processing. Proxlyn's callout driver stores a structured payload:
+    Retrieves the *caller-defined context* buffer (`localRedirectContext`) that the kernel callout driver attached to `FWPS_CONNECT_REQUEST0`. Proxlyn's callout driver attaches structured metadata:
     ```c
     typedef struct _PROXLYN_REDIRECT_CONTEXT {
         UINT32 ProcessId;
@@ -41,14 +47,14 @@ Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) arch
         } DestinationAddress;
     } PROXLYN_REDIRECT_CONTEXT;
     ```
-    The user-mode proxy service queries this context from the accepted socket to recover the real target and evaluate routing rules.
+    The user-mode proxy service queries this context from accepted sockets to recover the destination IP/port and client PID.
 
 ### 2.3. Recursive Redirection Loop Prevention
 - **The Loop Problem:**
   When Proxlyn opens an outbound TCP socket to an upstream proxy server or target host, that socket must not be intercepted and redirected back into Proxlyn's local listener.
 - **Multi-Layer Prevention Strategy:**
   1. **Socket-Level Tracking (`SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS`):** Proxlyn sets the redirect record on outbound sockets, allowing `FwpsQueryConnectionRedirectState0` in the driver to detect `FWPS_CONNECTION_REDIRECTED_BY_SELF` and permit the flow directly.
-  2. **PID Exemption:** Proxlyn's callout driver inspects `FWPS_METADATA_FIELD_PROCESS_ID` and bypasses redirection for Proxlyn's own process ID and configured local proxy daemons.
+  2. **PID Exemption:** Proxlyn's callout driver inspects `FWPS_METADATA_FIELD_PROCESS_ID` and bypasses redirection for Proxlyn's own service PID (`localRedirectTargetPID`) and designated local proxy daemons.
 
 ### 2.4. Sequential Rule Matching Engine
 - **Observed Proxifier Model:** Rules evaluate top-down with conditions:
@@ -57,6 +63,29 @@ Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) arch
   - `Ports`: Port lists or ranges (`80, 443, 8000-8080`).
   - `Action`: `Direct`, `Block`, `Proxy(<id>)`, or `Chain(<id>)`.
 - **Proxlyn Action:** Implement a modular `proxlyn-rules` engine in `proxlyn-core` featuring deterministic precedence ordering, CIDR matching, domain pattern matching, and port range evaluation.
+
+### 2.5. Hostname-Matching Architecture Gap and `DestinationIdentity` Contract
+- **The Domain-Matching Dilemma in Transparent Interception:**
+  - When an application natively communicates with a SOCKS5 proxy, it sends the destination domain explicitly in the handshake (ATYP `0x03`). The hostname is authoritative, explicit, and trustworthy.
+  - Conversely, under transparent WFP ALE Connect redirection, the client application has already resolved the domain name via DNS (or consulted its OS/internal cache) and initiated a connection to an IP address. WFP intercepts the connection at `FWPS_CONNECT_REQUEST0`, which contains only the destination IP address and port.
+- **Why Naive DNS Caching / Reverse PTR Fails:**
+  - Multiple distinct domain names frequently resolve to the same IP address (CDNs like Cloudflare/Fastly, shared hosting, multi-tenant cloud services).
+  - Reverse DNS (PTR) lookups do not reliably reveal the virtual host originally requested by the client and incur severe latency and privacy leaks.
+  - Stale DNS cache entries create dangerous false-positive routing decisions.
+- **The `DestinationIdentity` Abstraction:**
+  To maintain strict correctness and avoid false routing, Proxlyn defines `DestinationIdentity`:
+  1. **`Hostname` (Authoritative/Trusted):** Created when the destination hostname is explicitly supplied by the protocol (e.g. SOCKS5 domain ATYP `0x03`, HTTP CONNECT header) or correlated with verified high confidence.
+  2. **`IpOnly`:** Destination is strictly an IP address and port.
+  3. **`IpWithAmbiguousHostname`:** Destination contains an IP address and port, accompanied by an untrusted or ambiguous candidate hostname (e.g. from passive observation).
+- **Rule Matching Contract:**
+  - **Domain Rules:** Only match when the connection possesses a **trusted hostname** matching the domain pattern. Domain rules **never** match against `IpOnly` destinations or untrusted candidate hostnames.
+  - **IP/CIDR Rules:** Match when the destination IP falls within the configured IP or CIDR range.
+  - **Ambiguity Fallthrough:** If a connection only has an IP address and no trusted hostname, domain rules are safely bypassed, allowing the connection to match subsequent IP-based rules or fall through to the `Default` rule.
+- **Eventual DNS Observation Strategy (Milestone 4/5):**
+  To support transparent domain routing in future milestones, Proxlyn will implement a dedicated DNS observation mechanism:
+  - Local DNS proxy / resolver interception (or WFP Datagram Data layer redirection on UDP port 53).
+  - Synthetic IP mapping (allocating unique local carrier IPs e.g., `198.18.0.0/15` per resolved domain) or deterministic PID-aware DNS query-to-connect correlation tables.
+  - This ensures transparent domain matching is achieved with provable correctness rather than fragile heuristic guessing.
 
 ## 3. Corrected Project Implementation Roadmap
 
@@ -78,7 +107,8 @@ flowchart TD
 
 1. **Milestone 2: Rule Matching & Priority Engine:**
    - In-memory rule evaluation engine supporting application names, IP/CIDR ranges, domain wildcards, and port ranges.
-   - Deterministic sequential evaluation with `Direct`, `Block`, and `Proxy` actions.
+   - Grounded in `DestinationIdentity` to handle trusted domains, IP targets, and ambiguous hostnames deterministically.
+   - Pure Rust, independent of driver dependencies.
 2. **Milestone 3: HTTP CONNECT Client (RFC 7231):**
    - Clean-room HTTP tunneling client implementing `CONNECT` method, basic authentication, and response code handling.
 3. **Milestone 4: Local Routing Server & Redirect Context Protocol:**
@@ -86,8 +116,8 @@ flowchart TD
    - Querying `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT` to recover original destinations and dispatching through the rule engine.
    - Setting `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` on outbound sockets.
 4. **Milestone 5: WFP ALE Callout Driver (`ProxlynDrv.sys`) & Loop Prevention:**
-   - Minimal KMDF WFP callout driver hooking `ALE_CONNECT_REDIRECT_V4` and `_V6`.
-   - Modifying `FWPS_CONNECT_REQUEST0` and attaching `localRedirectContext`.
+   - KMDF WFP callout driver hooking `ALE_CONNECT_REDIRECT_V4` and `_V6`.
+   - Modifying `remoteAddressAndPort` and attaching `localRedirectContext`.
    - Test-signing setup for development and CI.
 5. **Milestone 6: System Service & Management CLI:**
    - Background Windows service runner, named pipe IPC, and configuration file persistence.
