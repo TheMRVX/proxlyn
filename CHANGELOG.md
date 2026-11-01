@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Recursive matcher validation across `PortMatcher`, `IpNetworkMatcher`, `DomainPattern`, and `ApplicationMatcher` closing public construction bypasses (#29).
+- Pure, deterministic proxy failure decision engine (`RuleEngine::decide_proxy_failure` and `ProxyFailureError`) with cycle detection and explicit policy routing (#29).
+- Configuration validation boundary (`RoutingPolicy::validate` and `RuleEngine::validate_configuration`) checking proxy references across default action, unknown destination policy, and fallback proxy (#29).
+- Atomic configuration updates (`set_policy`, `set_rules`) and guarded proxy deregistration (`deregister_proxy`) preventing dangling proxy references (#29).
 - Explicit administrative hostname provenance (`HostnameProvenance::AdminConfigured`) and authorized constructor (`HostnameObservation::new_admin_configured`) (#27).
 - Validated rule configuration (`RuleValidationError`) rejecting empty names, invalid domain patterns, reversed or zero port ranges, invalid CIDR prefixes, and unregistered proxy IDs (#25).
 - Upstream proxy pool registration via `ProxyRegistry` with validation during rule insertion (#25).
