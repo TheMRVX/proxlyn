@@ -22,7 +22,7 @@ Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) arch
     - The target process is identified by setting **`localRedirectTargetPID`** to the process ID of the local proxy service.
     - Redirection tracking is established by assigning **`localRedirectHandle`**, obtained from `FwpsRedirectHandleCreate0`.
     - Original target metadata is attached to **`localRedirectContext`** (with length `localRedirectContextSize`).
-    - Changes are committed by invoking `FwpsApplyModifiedLayerData0`, and the classify result is permitted (`classifyOut->actionType = FWP_ACTION_PERMIT`).
+    - Changes are committed by invoking `FwpsApplyModifiedLayerData0`, and the classify result is permitted (`classifyOut->actionType = FWP_ACTION_PERMIT`). Per Microsoft WDK documentation, `FwpsApplyModifiedLayerData0` returns `void` (it does not return an `NTSTATUS` status code); error handling is governed by whether `FwpsAcquireWritableLayerDataPointer0` succeeded prior to modifying layer data.
 - **Framework Selection (KMDF vs. WDM):**
   - Microsoft supports WFP callouts using either KMDF or WDM.
   - While WDM allows an ultra-minimal binary without framework dependencies, KMDF provides managed object lifetimes (`WDFDEVICE`, `WDFQUEUE`), built-in synchronization, and standard PnP/Power handling.
@@ -73,14 +73,20 @@ Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) arch
   - Reverse DNS (PTR) lookups do not reliably reveal the virtual host originally requested by the client and incur severe latency and privacy leaks.
   - Stale DNS cache entries create dangerous false-positive routing decisions.
 - **The `DestinationIdentity` Abstraction:**
-  To maintain strict correctness and avoid false routing, Proxlyn defines `DestinationIdentity`:
-  1. **`Hostname` (Authoritative/Trusted):** Created when the destination hostname is explicitly supplied by the protocol (e.g. SOCKS5 domain ATYP `0x03`, HTTP CONNECT header) or correlated with verified high confidence.
-  2. **`IpOnly`:** Destination is strictly an IP address and port.
-  3. **`IpWithAmbiguousHostname`:** Destination contains an IP address and port, accompanied by an untrusted or ambiguous candidate hostname (e.g. from passive observation).
-- **Rule Matching Contract:**
-  - **Domain Rules:** Only match when the connection possesses a **trusted hostname** matching the domain pattern. Domain rules **never** match against `IpOnly` destinations or untrusted candidate hostnames.
-  - **IP/CIDR Rules:** Match when the destination IP falls within the configured IP or CIDR range.
-  - **Ambiguity Fallthrough:** If a connection only has an IP address and no trusted hostname, domain rules are safely bypassed, allowing the connection to match subsequent IP-based rules or fall through to the `Default` rule.
+  To maintain strict correctness and avoid false routing, Proxlyn defines a composite `DestinationIdentity` model simultaneously retaining:
+  1. `endpoint_ip: Option<IpAddr>`: Target IP endpoint address, if known or resolved.
+  2. `port: u16`: Target destination port.
+  3. `hostname: Option<HostnameObservation>`: Associated hostname metadata with strict confidence levels (`ClientDeclared`, `Correlated`, `Untrusted`) and provenances (`ProtocolDeclared`, `DnsProxySynthetic`, `AdminConfigured`, `PassiveDnsObservation`, `ReverseDnsLookup`, `Manual`).
+  4. `resolution: EndpointResolution`: Explicit classification distinguishing intentional raw IP targeting (`IntentionalIp`) from transparently intercepted flows where original hostname metadata is missing or unavailable (`MissingHostname`).
+- **Rule Matching & Indeterminate Handling Contract:**
+  - **Domain Rules:** Only match when the connection carries a trusted hostname matching the domain pattern. If a connection is intentionally targeted by IP (`is_intentional_ip()`), domain rules evaluate to definite non-membership (`NoMatch`). If an intercepted connection has missing or ambiguous hostname information, domain evaluation yields `Indeterminate`. Under strict policy (`UnknownDestinationPolicy::FailClosed`), indeterminate domain rules immediately block the connection to prevent accidental direct leaks, rather than silently falling through to subsequent Direct rules.
+  - **IP/CIDR Rules:** Match when the destination IP falls within the configured IP or CIDR network range.
+  - **Simultaneous Evaluation:** Connections with both resolved IP addresses and trusted hostnames evaluate IP blocklists and domain proxy rules concurrently with deterministic first-match precedence.
+- **Architectural Boundaries and Remaining Limitations:**
+  - **Application Identity:** Application identification operates via textual Windows path normalization (case-folding and separator conversion) and PID attribution. Verified binary image identity, NTFS path aliases / symlinks, and PID reuse mitigation are deferred to Windows integration in Milestone 5.
+  - **Proxy Failure Decisions:** `decide_proxy_failure` is a pure deterministic decision function. Live upstream socket health monitoring, active probing, and connection pooling are deferred to Milestone 3 / 4.
+  - **Driver Watchdog Status:** The emergency watchdog counter and fail-safe bypass mechanism are architectural design requirements for Milestone 5, not yet implemented in user space.
+  - **Pure Rule Engine Scope:** The pure Rust rule engine guarantees configuration and matching invariants; system-wide 'zero leak' guarantees require the kernel WFP driver and OS network adapter bindings.
 - **Eventual DNS Observation Strategy (Milestone 4/5):**
   To support transparent domain routing in future milestones, Proxlyn will implement a dedicated DNS observation mechanism:
   - Local DNS proxy / resolver interception (or WFP Datagram Data layer redirection on UDP port 53).

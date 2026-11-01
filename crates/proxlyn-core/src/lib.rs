@@ -15,14 +15,15 @@ pub mod socks5;
 pub use address::TargetAddr;
 pub use error::ProxyError;
 pub use identity::{
-    ApplicationIdentity, DestinationIdentity, HostnameConfidence, HostnameObservation,
-    HostnameProvenance, IdentityError,
+    ApplicationIdentity, DestinationIdentity, EndpointResolution, HostnameConfidence,
+    HostnameObservation, HostnameProvenance, IdentityError,
 };
 pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig};
 pub use rule::{
-    ApplicationMatcher, ConnectionContext, DomainPattern, IpNetworkMatcher, PortMatcher,
-    ProxyFailureError, ProxyFailurePolicy, ProxyRegistry, RoutingPolicy, Rule, RuleAction,
-    RuleEngine, RuleValidationError, TargetMatcher, UnknownDestinationPolicy, WildcardApexPolicy,
+    ApplicationMatcher, ConnectionContext, DomainPattern, IpNetworkMatcher, MatchOutcome,
+    PortMatcher, ProxyFailureError, ProxyFailurePolicy, ProxyRegistry, RoutingPolicy, Rule,
+    RuleAction, RuleEngine, RuleValidationError, TargetMatcher, UnknownDestinationPolicy,
+    WildcardApexPolicy,
 };
 pub use socks5::Socks5Client;
 

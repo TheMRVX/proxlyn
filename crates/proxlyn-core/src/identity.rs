@@ -256,25 +256,53 @@ impl HostnameObservation {
     }
 }
 
+/// Categorizes the resolution nature and origin intent of a destination endpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum EndpointResolution {
+    /// Destination was intentionally targeted as a raw IP address (e.g. direct socket connect).
+    #[default]
+    IntentionalIp,
+    /// Destination resulted from transparent interception where the original hostname was missing or unresolvable.
+    MissingHostname,
+}
+
 /// Represents the network destination identity of an outbound connection.
 ///
 /// Unlike mutually exclusive representations, `DestinationIdentity` simultaneously preserves:
 /// 1. The target IP endpoint address (`endpoint_ip`), if known or resolved.
 /// 2. The destination port (`port`).
 /// 3. The hostname observation (`hostname`), if declared or observed.
+/// 4. The endpoint resolution nature ([`EndpointResolution`]) distinguishing intentional IP targets
+///    from intercepted flows with missing hostname metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DestinationIdentity {
     endpoint_ip: Option<IpAddr>,
     port: u16,
     hostname: Option<HostnameObservation>,
+    resolution: EndpointResolution,
 }
 
 impl DestinationIdentity {
-    /// Creates a `DestinationIdentity` with both optional IP endpoint and optional hostname observation.
+    /// Creates a `DestinationIdentity` with default intentional IP resolution.
     pub fn new(
         endpoint_ip: Option<IpAddr>,
         port: u16,
         hostname: Option<HostnameObservation>,
+    ) -> Result<Self, IdentityError> {
+        Self::with_resolution(
+            endpoint_ip,
+            port,
+            hostname,
+            EndpointResolution::IntentionalIp,
+        )
+    }
+
+    /// Creates a `DestinationIdentity` with explicit endpoint resolution nature.
+    pub fn with_resolution(
+        endpoint_ip: Option<IpAddr>,
+        port: u16,
+        hostname: Option<HostnameObservation>,
+        resolution: EndpointResolution,
     ) -> Result<Self, IdentityError> {
         if port == 0 {
             return Err(IdentityError::InvalidPort);
@@ -286,12 +314,26 @@ impl DestinationIdentity {
             endpoint_ip,
             port,
             hostname,
+            resolution,
         })
     }
 
-    /// Constructs an identity with strictly an IP address and port (no hostname).
+    /// Constructs an identity intentionally targeted by raw IP address and port (no hostname requested).
+    pub fn from_intentional_ip(ip: IpAddr, port: u16) -> Result<Self, IdentityError> {
+        Self::with_resolution(Some(ip), port, None, EndpointResolution::IntentionalIp)
+    }
+
+    /// Constructs an identity from transparent interception where hostname information was required but missing.
+    pub fn from_intercepted_ip_missing_hostname(
+        ip: IpAddr,
+        port: u16,
+    ) -> Result<Self, IdentityError> {
+        Self::with_resolution(Some(ip), port, None, EndpointResolution::MissingHostname)
+    }
+
+    /// Constructs an identity with strictly an IP address and port (defaults to intentional IP).
     pub fn from_ip_and_port(ip: IpAddr, port: u16) -> Result<Self, IdentityError> {
-        Self::new(Some(ip), port, None)
+        Self::from_intentional_ip(ip, port)
     }
 
     /// Convenience constructor for client-declared domains without pre-resolved IP.
@@ -322,6 +364,7 @@ impl DestinationIdentity {
             endpoint_ip: Some(addr.ip()),
             port: addr.port(),
             hostname: None,
+            resolution: EndpointResolution::IntentionalIp,
         }
     }
 
@@ -389,6 +432,28 @@ impl DestinationIdentity {
     /// Returns any candidate hostname associated with this connection, regardless of trust.
     pub fn candidate_hostname(&self) -> Option<&str> {
         self.hostname.as_ref().map(|h| h.name())
+    }
+
+    /// Returns the resolution nature of this destination endpoint.
+    pub fn resolution(&self) -> EndpointResolution {
+        self.resolution
+    }
+
+    /// Returns `true` if this destination was intentionally targeted by raw IP address.
+    pub fn is_intentional_ip(&self) -> bool {
+        self.endpoint_ip.is_some()
+            && self.hostname.is_none()
+            && self.resolution == EndpointResolution::IntentionalIp
+    }
+
+    /// Returns `true` if this destination represents an intercepted flow where hostname information is missing.
+    pub fn is_missing_hostname(&self) -> bool {
+        self.hostname.is_none() && self.resolution == EndpointResolution::MissingHostname
+    }
+
+    /// Returns `true` if the identity possesses a verified or client-declared trusted hostname.
+    pub fn has_trusted_hostname(&self) -> bool {
+        self.trusted_hostname().is_some()
     }
 
     /// Returns `true` if the connection has an untrusted or ambiguous hostname observation.
