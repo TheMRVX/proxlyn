@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Validated rule configuration (`RuleValidationError`) rejecting empty names, invalid domain patterns, reversed or zero port ranges, invalid CIDR prefixes, and unregistered proxy IDs (#25).
+- Upstream proxy pool registration via `ProxyRegistry` with validation during rule insertion (#25).
+- Routing policies with explicit handling for ambiguous hostnames via `UnknownDestinationPolicy` (`FailClosed`, `BypassDirect`, `FallbackToDefault`, `RouteToProxy`) and upstream proxy failures via `ProxyFailurePolicy` (#25).
+- Configurable wildcard domain matching semantics via `WildcardApexPolicy` (`IncludeApex` vs `SubdomainsOnly`) (#25).
 - `ApplicationIdentity` with Windows-aware path normalization (case-folding, separator conversion, binary name extraction) and process ID attribution (#23).
 - `HostnameObservation` with validated constructors (`new_client_declared`, `new_dns_correlated`, `new_untrusted`) establishing strict trust boundaries and rejecting forged confidence levels (#23).
 - Redesigned `DestinationIdentity` to simultaneously retain both destination IP endpoints and observed hostnames, enabling concurrent IP/CIDR and domain evaluation (#23).

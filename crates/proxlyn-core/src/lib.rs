@@ -20,8 +20,9 @@ pub use identity::{
 };
 pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig};
 pub use rule::{
-    ApplicationMatcher, ConnectionContext, DomainPattern, IpNetworkMatcher, PortMatcher, Rule,
-    RuleAction, RuleEngine, TargetMatcher,
+    ApplicationMatcher, ConnectionContext, DomainPattern, IpNetworkMatcher, PortMatcher,
+    ProxyFailurePolicy, ProxyRegistry, RoutingPolicy, Rule, RuleAction, RuleEngine,
+    RuleValidationError, TargetMatcher, UnknownDestinationPolicy, WildcardApexPolicy,
 };
 pub use socks5::Socks5Client;
 
