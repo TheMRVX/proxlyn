@@ -41,31 +41,42 @@ pub enum IdentityError {
 /// Confidence level of associated hostname information.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HostnameConfidence {
-    /// Untrusted or unverified (e.g. passive reverse PTR lookup, speculative DNS cache).
+    /// Untrusted or unverified (e.g. passive reverse PTR lookup, speculative DNS cache, ad-hoc manual input).
     Untrusted,
     /// Correlated via local DNS proxy or deterministic resolver mapping with verified confidence.
     Correlated,
     /// Client-declared: explicitly supplied by the client application protocol
-    /// (e.g. SOCKS5 domain ATYP 0x03 or HTTP CONNECT header).
+    /// (e.g. SOCKS5 domain ATYP 0x03 or HTTP CONNECT header), or administrator configuration.
     ///
-    /// Note: Client-declared hostnames reflect protocol input, not cryptographically
-    /// authenticated identities verified by the remote server.
+    /// # Security Boundary: Routing Eligibility vs. Cryptographic Authentication
+    /// Client-declared and administrator-configured hostnames indicate that a destination is
+    /// eligible for domain-based routing rule evaluation. They do **not** represent
+    /// cryptographically authenticated server identities, which require end-to-end TLS
+    /// certificate chain validation against a trusted root store.
     ClientDeclared,
 }
 
 /// Origin or method by which hostname information was obtained.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HostnameProvenance {
-    /// Explicitly provided by the client application protocol (SOCKS5 domain, HTTP CONNECT).
+    /// Explicitly provided by the client application protocol (SOCKS5 domain ATYP 0x03, HTTP CONNECT).
+    /// Authorized only for protocol decoder components handling explicit client requests.
     ProtocolDeclared,
-    /// Deterministically assigned via a local DNS proxy or synthetic IP allocation.
+    /// Deterministically assigned via a local DNS proxy or synthetic IP allocation (Milestone 4).
+    /// Authorized only for local DNS mapping components; does not imply cryptographic DNSSEC verification.
     DnsProxySynthetic,
     /// Observed passively in an external DNS query cache (may be shared or stale).
+    /// Strictly constrained to [`HostnameConfidence::Untrusted`].
     PassiveDnsObservation,
     /// Reverse DNS (PTR) lookup (unreliable for virtual hosts and CDNs).
+    /// Strictly constrained to [`HostnameConfidence::Untrusted`].
     ReverseDnsLookup,
-    /// Manually configured or injected in test fixtures.
+    /// Ad-hoc or unverified manual observation.
+    /// Strictly constrained to [`HostnameConfidence::Untrusted`] to prevent arbitrary trust escalation.
     Manual,
+    /// Statically configured by authorized local administrative policy or rule definition.
+    /// Authorized for routing rule evaluation; does not represent cryptographically authenticated identity.
+    AdminConfigured,
 }
 
 /// A validated hostname observation with strict provenance and confidence invariants.
@@ -112,6 +123,13 @@ impl HostnameObservation {
     }
 
     /// Constructs a validated `HostnameObservation`, enforcing provenance and confidence invariants.
+    ///
+    /// # Trust Boundaries
+    /// - `PassiveDnsObservation`, `ReverseDnsLookup`, and `Manual` are restricted to [`HostnameConfidence::Untrusted`].
+    ///   Any attempt to construct trusted observations via these origins returns [`IdentityError::InconsistentTrust`].
+    /// - `ProtocolDeclared` allows up to [`HostnameConfidence::ClientDeclared`].
+    /// - `DnsProxySynthetic` allows up to [`HostnameConfidence::Correlated`].
+    /// - `AdminConfigured` allows up to [`HostnameConfidence::ClientDeclared`].
     pub fn new(
         name: impl Into<String>,
         provenance: HostnameProvenance,
@@ -120,9 +138,11 @@ impl HostnameObservation {
         let validated_name = Self::validate_domain(&name.into())?;
 
         // Enforce strict trust boundaries:
-        // Passive observation and reverse DNS can NEVER be ClientDeclared or Correlated
+        // Passive observation, reverse DNS, and ad-hoc manual input can NEVER be ClientDeclared or Correlated
         match provenance {
-            HostnameProvenance::PassiveDnsObservation | HostnameProvenance::ReverseDnsLookup => {
+            HostnameProvenance::PassiveDnsObservation
+            | HostnameProvenance::ReverseDnsLookup
+            | HostnameProvenance::Manual => {
                 if confidence > HostnameConfidence::Untrusted {
                     return Err(IdentityError::InconsistentTrust {
                         provenance,
@@ -147,7 +167,14 @@ impl HostnameObservation {
                     });
                 }
             }
-            HostnameProvenance::Manual => {}
+            HostnameProvenance::AdminConfigured => {
+                if confidence > HostnameConfidence::ClientDeclared {
+                    return Err(IdentityError::InconsistentTrust {
+                        provenance,
+                        confidence,
+                    });
+                }
+            }
         }
 
         Ok(Self {
@@ -158,6 +185,8 @@ impl HostnameObservation {
     }
 
     /// Constructs a client-declared hostname (e.g. SOCKS5 domain ATYP 0x03 or HTTP CONNECT).
+    ///
+    /// Authorized only for protocol decoders parsing explicit application connection requests.
     pub fn new_client_declared(name: impl Into<String>) -> Result<Self, IdentityError> {
         Self::new(
             name,
@@ -167,11 +196,24 @@ impl HostnameObservation {
     }
 
     /// Constructs a correlated hostname from a local DNS proxy or synthetic IP mapping.
+    ///
+    /// Authorized only for the local DNS proxy subsystem. Does not imply external DNSSEC verification.
     pub fn new_dns_correlated(name: impl Into<String>) -> Result<Self, IdentityError> {
         Self::new(
             name,
             HostnameProvenance::DnsProxySynthetic,
             HostnameConfidence::Correlated,
+        )
+    }
+
+    /// Constructs a statically configured hostname observation authorized by administrative policy.
+    ///
+    /// Authorized for explicit administrative routing rules and static profile configurations.
+    pub fn new_admin_configured(name: impl Into<String>) -> Result<Self, IdentityError> {
+        Self::new(
+            name,
+            HostnameProvenance::AdminConfigured,
+            HostnameConfidence::ClientDeclared,
         )
     }
 
@@ -290,6 +332,16 @@ impl DestinationIdentity {
         resolved_ip: Option<IpAddr>,
     ) -> Result<Self, IdentityError> {
         let obs = HostnameObservation::new_client_declared(domain)?;
+        Self::new(resolved_ip, port, Some(obs))
+    }
+
+    /// Constructs an identity with an administrator-configured domain name and an optional pre-resolved IP.
+    pub fn from_admin_configured(
+        domain: impl Into<String>,
+        port: u16,
+        resolved_ip: Option<IpAddr>,
+    ) -> Result<Self, IdentityError> {
+        let obs = HostnameObservation::new_admin_configured(domain)?;
         Self::new(resolved_ip, port, Some(obs))
     }
 
@@ -523,6 +575,56 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err2, IdentityError::InconsistentTrust { .. }));
+
+        // Manual provenance CANNOT claim ClientDeclared or Correlated (blocks loophole)
+        let err_manual_client = HostnameObservation::new(
+            "example.com",
+            HostnameProvenance::Manual,
+            HostnameConfidence::ClientDeclared,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err_manual_client,
+            IdentityError::InconsistentTrust {
+                provenance: HostnameProvenance::Manual,
+                confidence: HostnameConfidence::ClientDeclared,
+            }
+        );
+
+        let err_manual_corr = HostnameObservation::new(
+            "example.com",
+            HostnameProvenance::Manual,
+            HostnameConfidence::Correlated,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err_manual_corr,
+            IdentityError::InconsistentTrust {
+                provenance: HostnameProvenance::Manual,
+                confidence: HostnameConfidence::Correlated,
+            }
+        );
+
+        // Manual with Untrusted is permitted
+        let manual_untrusted = HostnameObservation::new(
+            "example.com",
+            HostnameProvenance::Manual,
+            HostnameConfidence::Untrusted,
+        )
+        .expect("Valid untrusted manual observation");
+        assert!(manual_untrusted.is_ambiguous());
+        assert_eq!(manual_untrusted.trusted_name(), None);
+
+        // Admin-configured is authorized and trusted
+        let admin_obs = HostnameObservation::new_admin_configured("admin.internal")
+            .expect("Valid admin configuration");
+        assert_eq!(admin_obs.trusted_name(), Some("admin.internal"));
+        assert_eq!(admin_obs.provenance(), HostnameProvenance::AdminConfigured);
+        assert_eq!(admin_obs.confidence(), HostnameConfidence::ClientDeclared);
+
+        let admin_dest = DestinationIdentity::from_admin_configured("admin.internal", 443, None)
+            .expect("Valid admin destination");
+        assert_eq!(admin_dest.trusted_hostname(), Some("admin.internal"));
     }
 
     #[test]
