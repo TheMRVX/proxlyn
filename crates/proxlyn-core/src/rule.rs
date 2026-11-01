@@ -6,7 +6,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 
-use crate::identity::DestinationIdentity;
+use crate::identity::{normalize_windows_path, ApplicationIdentity, DestinationIdentity};
 
 /// IP network CIDR representation for IPv4 and IPv6 matching.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -161,14 +161,16 @@ pub enum ApplicationMatcher {
 }
 
 impl ApplicationMatcher {
-    /// Evaluates if an application matches the given executable name or path.
-    pub fn matches(&self, app_name: Option<&str>, app_path: Option<&Path>) -> bool {
+    /// Evaluates if an application matches the given connection context.
+    pub fn matches(&self, ctx: &ConnectionContext<'_>) -> bool {
         match self {
             Self::Any => true,
             Self::BinaryName(expected) => {
-                if let Some(name) = app_name {
+                if let Some(app) = ctx.application {
+                    app.matches_binary_name(expected)
+                } else if let Some(name) = ctx.app_name {
                     name.eq_ignore_ascii_case(expected)
-                } else if let Some(path) = app_path {
+                } else if let Some(path) = ctx.app_path {
                     if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
                         file_name.eq_ignore_ascii_case(expected)
                     } else {
@@ -179,8 +181,12 @@ impl ApplicationMatcher {
                 }
             }
             Self::FullPath(expected_path) => {
-                if let Some(path) = app_path {
-                    path == expected_path
+                if let Some(app) = ctx.application {
+                    app.matches_path(expected_path)
+                } else if let Some(path) = ctx.app_path {
+                    let norm_actual = normalize_windows_path(path);
+                    let norm_expected = normalize_windows_path(expected_path);
+                    norm_actual == norm_expected
                 } else {
                     false
                 }
@@ -247,11 +253,8 @@ impl Rule {
         }
 
         // 1. Application check
-        let app_match = self.applications.is_empty()
-            || self
-                .applications
-                .iter()
-                .any(|a| a.matches(ctx.app_name, ctx.app_path));
+        let app_match =
+            self.applications.is_empty() || self.applications.iter().any(|a| a.matches(ctx));
         if !app_match {
             return false;
         }
@@ -277,12 +280,43 @@ impl Rule {
 /// Connection evaluation context passed to the rule engine.
 #[derive(Debug, Clone)]
 pub struct ConnectionContext<'a> {
+    /// Originating application identity, if available.
+    pub application: Option<&'a ApplicationIdentity>,
     /// Originating application executable name (e.g. `curl.exe`).
     pub app_name: Option<&'a str>,
     /// Originating application executable path.
     pub app_path: Option<&'a Path>,
     /// Connection destination identity.
     pub destination: &'a DestinationIdentity,
+}
+
+impl<'a> ConnectionContext<'a> {
+    /// Creates a connection context from an application identity and destination identity.
+    pub fn new(
+        application: Option<&'a ApplicationIdentity>,
+        destination: &'a DestinationIdentity,
+    ) -> Self {
+        Self {
+            application,
+            app_name: application.and_then(|a| a.binary_name()),
+            app_path: application.and_then(|a| a.normalized_path()),
+            destination,
+        }
+    }
+
+    /// Creates a connection context from legacy application string and destination identity.
+    pub fn from_legacy(
+        app_name: Option<&'a str>,
+        app_path: Option<&'a Path>,
+        destination: &'a DestinationIdentity,
+    ) -> Self {
+        Self {
+            application: None,
+            app_name,
+            app_path,
+            destination,
+        }
+    }
 }
 
 /// Ordered rule evaluation engine.
@@ -350,11 +384,7 @@ mod tests {
         });
 
         let dest = DestinationIdentity::from_explicit_domain("example.com", 80);
-        let ctx = ConnectionContext {
-            app_name: Some("curl.exe"),
-            app_path: None,
-            destination: &dest,
-        };
+        let ctx = ConnectionContext::from_legacy(Some("curl.exe"), None, &dest);
 
         let (action, rule_name) = engine.evaluate(&ctx);
         assert_eq!(action, RuleAction::Proxy(1));
@@ -385,11 +415,7 @@ mod tests {
             HostnameProvenance::PassiveDnsObservation,
         );
 
-        let ctx = ConnectionContext {
-            app_name: None,
-            app_path: None,
-            destination: &ambiguous_dest,
-        };
+        let ctx = ConnectionContext::from_legacy(None, None, &ambiguous_dest);
 
         // Must NOT match domain rule because candidate is untrusted; falls to Default
         let (action, rule_name) = engine.evaluate(&ctx);
@@ -421,30 +447,19 @@ mod tests {
 
         // Case A: Client explicitly targets service-a.com
         let dest_a = DestinationIdentity::from_explicit_domain("service-a.com", 443);
-        let ctx_a = ConnectionContext {
-            app_name: None,
-            app_path: None,
-            destination: &dest_a,
-        };
+        let ctx_a = ConnectionContext::from_legacy(None, None, &dest_a);
         assert_eq!(engine.evaluate(&ctx_a).0, RuleAction::Proxy(1));
 
         // Case B: Client explicitly targets service-b.com
         let dest_b = DestinationIdentity::from_explicit_domain("service-b.com", 443);
-        let ctx_b = ConnectionContext {
-            app_name: None,
-            app_path: None,
-            destination: &dest_b,
-        };
+        let ctx_b = ConnectionContext::from_legacy(None, None, &dest_b);
         assert_eq!(engine.evaluate(&ctx_b).0, RuleAction::Block);
 
         // Case C: Shared IP with no trusted domain falls through to Default
         let dest_ip =
-            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(104, 26, 10, 1)), 443);
-        let ctx_c = ConnectionContext {
-            app_name: None,
-            app_path: None,
-            destination: &dest_ip,
-        };
+            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(104, 26, 10, 1)), 443)
+                .expect("Valid IP");
+        let ctx_c = ConnectionContext::from_legacy(None, None, &dest_ip);
         assert_eq!(engine.evaluate(&ctx_c).0, RuleAction::Direct);
     }
 
@@ -488,24 +503,18 @@ mod tests {
 
         // IPv4 test
         let dest_v4 =
-            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50)), 80);
-        let ctx_v4 = ConnectionContext {
-            app_name: None,
-            app_path: None,
-            destination: &dest_v4,
-        };
+            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50)), 80)
+                .unwrap();
+        let ctx_v4 = ConnectionContext::from_legacy(None, None, &dest_v4);
         assert_eq!(engine.evaluate(&ctx_v4).0, RuleAction::Direct);
 
         // IPv6 test
         let dest_v6 = DestinationIdentity::from_ip_and_port(
             IpAddr::V6(Ipv6Addr::new(0xfd12, 0, 0, 0, 0, 0, 0, 1)),
             443,
-        );
-        let ctx_v6 = ConnectionContext {
-            app_name: None,
-            app_path: None,
-            destination: &dest_v6,
-        };
+        )
+        .unwrap();
+        let ctx_v6 = ConnectionContext::from_legacy(None, None, &dest_v6);
         assert_eq!(engine.evaluate(&ctx_v6).0, RuleAction::Proxy(2));
     }
 
@@ -513,12 +522,9 @@ mod tests {
     fn test_unknown_destination_default_rule() {
         let engine = RuleEngine::new(RuleAction::Block);
 
-        let dest = DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 53);
-        let ctx = ConnectionContext {
-            app_name: None,
-            app_path: None,
-            destination: &dest,
-        };
+        let dest = DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 53)
+            .unwrap();
+        let ctx = ConnectionContext::from_legacy(None, None, &dest);
 
         let (action, rule_name) = engine.evaluate(&ctx);
         assert_eq!(action, RuleAction::Block);
@@ -539,21 +545,95 @@ mod tests {
         });
 
         let dest_matching =
-            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 27015);
-        let ctx_matching = ConnectionContext {
-            app_name: Some("game.exe"),
-            app_path: None,
-            destination: &dest_matching,
-        };
+            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 27015)
+                .unwrap();
+        let ctx_matching = ConnectionContext::from_legacy(Some("game.exe"), None, &dest_matching);
         assert_eq!(engine.evaluate(&ctx_matching).0, RuleAction::Proxy(9));
 
         let dest_nonmatching =
-            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 80);
-        let ctx_nonmatching = ConnectionContext {
-            app_name: Some("game.exe"),
-            app_path: None,
-            destination: &dest_nonmatching,
-        };
+            DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 80)
+                .unwrap();
+        let ctx_nonmatching =
+            ConnectionContext::from_legacy(Some("game.exe"), None, &dest_nonmatching);
         assert_eq!(engine.evaluate(&ctx_nonmatching).0, RuleAction::Direct);
+    }
+
+    #[test]
+    fn test_destination_identity_simultaneous_ip_and_domain_matching() {
+        let mut engine = RuleEngine::new(RuleAction::Direct);
+
+        // Rule 1: Block malicious IP block 203.0.113.0/24
+        engine.add_rule(Rule {
+            name: "Block Evil CIDR".to_string(),
+            enabled: true,
+            applications: vec![],
+            targets: vec![TargetMatcher::Ip(
+                IpNetworkMatcher::parse_cidr("203.0.113.0/24").unwrap(),
+            )],
+            ports: vec![],
+            action: RuleAction::Block,
+        });
+
+        // Rule 2: Proxy example.com
+        engine.add_rule(Rule {
+            name: "Proxy Example Domain".to_string(),
+            enabled: true,
+            applications: vec![],
+            targets: vec![TargetMatcher::Domain(DomainPattern::parse("*.example.com"))],
+            ports: vec![],
+            action: RuleAction::Proxy(1),
+        });
+
+        // Connection carries BOTH the domain "api.example.com" AND the resolved IP 203.0.113.5
+        let resolved_ip = "203.0.113.5".parse::<IpAddr>().unwrap();
+        let dest =
+            DestinationIdentity::from_client_declared("api.example.com", 443, Some(resolved_ip))
+                .expect("Valid destination");
+
+        let ctx = ConnectionContext::new(None, &dest);
+
+        // Because Rule 1 is an IP rule matching 203.0.113.0/24, it MUST match the IP!
+        let (action, rule_name) = engine.evaluate(&ctx);
+        assert_eq!(action, RuleAction::Block);
+        assert_eq!(rule_name, "Block Evil CIDR");
+
+        // Now if the IP is clean (e.g. 93.184.216.34) but domain is api.example.com:
+        let clean_ip = "93.184.216.34".parse::<IpAddr>().unwrap();
+        let dest_clean =
+            DestinationIdentity::from_client_declared("api.example.com", 443, Some(clean_ip))
+                .expect("Valid destination");
+        let ctx_clean = ConnectionContext::new(None, &dest_clean);
+
+        // It bypasses Rule 1 and matches Rule 2 (Proxy Example Domain)
+        let (action2, rule_name2) = engine.evaluate(&ctx_clean);
+        assert_eq!(action2, RuleAction::Proxy(1));
+        assert_eq!(rule_name2, "Proxy Example Domain");
+    }
+
+    #[test]
+    fn test_application_identity_path_and_name_matching() {
+        let mut engine = RuleEngine::new(RuleAction::Direct);
+
+        engine.add_rule(Rule {
+            name: "App Path Rule".to_string(),
+            enabled: true,
+            applications: vec![ApplicationMatcher::FullPath(PathBuf::from(
+                "C:\\Tools\\Curl.exe",
+            ))],
+            targets: vec![TargetMatcher::Any],
+            ports: vec![],
+            action: RuleAction::Proxy(5),
+        });
+
+        let dest = DestinationIdentity::from_ip_and_port(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 80)
+            .unwrap();
+
+        // Originating app with lowercase and forward slashes (e.g. from MinGW / MSYS2)
+        let app = ApplicationIdentity::from_path("c:/tools/curl.exe");
+        let ctx = ConnectionContext::new(Some(&app), &dest);
+
+        let (action, rule_name) = engine.evaluate(&ctx);
+        assert_eq!(action, RuleAction::Proxy(5));
+        assert_eq!(rule_name, "App Path Rule");
     }
 }

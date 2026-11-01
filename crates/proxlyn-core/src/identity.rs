@@ -1,30 +1,63 @@
-//! Destination identity and hostname provenance model.
+//! Destination identity, application identity, and hostname trust model.
 //!
 //! Under transparent WFP interception, network connections carry destination IP addresses
 //! and ports, but do not inherently convey the original hostname requested by the client application.
-//! This module provides the [`DestinationIdentity`] abstraction to distinguish between
-//! authoritative hostnames, pure IP destinations, and ambiguous or untrusted candidate hostnames.
+//! Furthermore, Windows applications can be invoked via varying path aliases, symlinks, and short names.
+//!
+//! This module provides:
+//! - [`DestinationIdentity`]: Preserves both the destination IP endpoint and any observed hostname information.
+//! - [`HostnameObservation`]: Enforces a strict trust boundary rejecting forged or inconsistent confidence levels.
+//! - [`ApplicationIdentity`]: Provides case-insensitive Windows path normalization and process identity attribution.
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+
+/// Errors arising during identity construction or validation.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum IdentityError {
+    /// The specified domain name is syntactically invalid.
+    #[error("Invalid domain name: {0}")]
+    InvalidDomain(String),
+
+    /// The requested confidence level is incompatible with the hostname provenance.
+    #[error("Inconsistent trust: provenance {provenance:?} cannot have confidence {confidence:?}")]
+    InconsistentTrust {
+        /// The origin of the hostname observation.
+        provenance: HostnameProvenance,
+        /// The rejected confidence level.
+        confidence: HostnameConfidence,
+    },
+
+    /// The destination port is invalid (e.g. port 0).
+    #[error("Invalid destination port: 0")]
+    InvalidPort,
+
+    /// Neither an IP address nor a hostname was provided for destination identity.
+    #[error("Destination identity requires at least an IP endpoint or a hostname")]
+    MissingEndpointAndHostname,
+}
 
 /// Confidence level of associated hostname information.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HostnameConfidence {
     /// Untrusted or unverified (e.g. passive reverse PTR lookup, speculative DNS cache).
     Untrusted,
-    /// Correlated via local DNS proxy or deterministic resolver mapping with high confidence.
+    /// Correlated via local DNS proxy or deterministic resolver mapping with verified confidence.
     Correlated,
-    /// Authoritative: explicitly supplied by the client application protocol
-    /// (e.g. SOCKS5 domain ATYP 0x03, HTTP CONNECT header, or TLS SNI).
-    Authoritative,
+    /// Client-declared: explicitly supplied by the client application protocol
+    /// (e.g. SOCKS5 domain ATYP 0x03 or HTTP CONNECT header).
+    ///
+    /// Note: Client-declared hostnames reflect protocol input, not cryptographically
+    /// authenticated identities verified by the remote server.
+    ClientDeclared,
 }
 
 /// Origin or method by which hostname information was obtained.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HostnameProvenance {
-    /// Explicitly provided by the protocol (SOCKS5 domain, HTTP CONNECT, etc.).
-    ProtocolExplicit,
+    /// Explicitly provided by the client application protocol (SOCKS5 domain, HTTP CONNECT).
+    ProtocolDeclared,
     /// Deterministically assigned via a local DNS proxy or synthetic IP allocation.
     DnsProxySynthetic,
     /// Observed passively in an external DNS query cache (may be shared or stale).
@@ -35,151 +68,407 @@ pub enum HostnameProvenance {
     Manual,
 }
 
-/// Represents the network destination identity of an outbound connection.
+/// A validated hostname observation with strict provenance and confidence invariants.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum DestinationIdentity {
-    /// Known, trustworthy hostname and port.
-    Hostname {
-        /// Fully qualified domain name or hostname.
-        name: String,
-        /// Destination port.
-        port: u16,
-        /// Confidence level of the hostname.
-        confidence: HostnameConfidence,
-        /// Provenance source of the hostname.
+pub struct HostnameObservation {
+    name: String,
+    confidence: HostnameConfidence,
+    provenance: HostnameProvenance,
+}
+
+impl HostnameObservation {
+    /// Validates domain name syntax.
+    fn validate_domain(name: &str) -> Result<String, IdentityError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(IdentityError::InvalidDomain(
+                "Domain cannot be empty".to_string(),
+            ));
+        }
+        if trimmed.len() > 255 {
+            return Err(IdentityError::InvalidDomain(
+                "Domain exceeds maximum length of 255 octets".to_string(),
+            ));
+        }
+        if trimmed.starts_with('.') || trimmed.ends_with('.') {
+            return Err(IdentityError::InvalidDomain(
+                "Domain cannot begin or end with a dot".to_string(),
+            ));
+        }
+        if trimmed.contains("..") {
+            return Err(IdentityError::InvalidDomain(
+                "Domain cannot contain consecutive dots".to_string(),
+            ));
+        }
+        // Verify valid domain characters (ASCII alphanumeric, hyphen, dot, wildcard prefix)
+        for ch in trimmed.chars() {
+            if !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '.' || ch == '_') {
+                return Err(IdentityError::InvalidDomain(format!(
+                    "Domain contains invalid character: {ch}"
+                )));
+            }
+        }
+        Ok(trimmed.to_ascii_lowercase())
+    }
+
+    /// Constructs a validated `HostnameObservation`, enforcing provenance and confidence invariants.
+    pub fn new(
+        name: impl Into<String>,
         provenance: HostnameProvenance,
-    },
-    /// Destination is strictly an IP address and port with no trustworthy hostname.
-    IpOnly {
-        /// Destination IP address (IPv4 or IPv6).
-        ip: IpAddr,
-        /// Destination port.
-        port: u16,
-    },
-    /// Destination has an IP address and port, accompanied by an ambiguous or untrusted candidate hostname.
-    IpWithAmbiguousHostname {
-        /// Destination IP address.
-        ip: IpAddr,
-        /// Destination port.
-        port: u16,
-        /// Candidate hostname that cannot be authoritatively verified.
-        candidate_name: String,
-        /// Confidence level (typically `Untrusted`).
         confidence: HostnameConfidence,
-        /// Provenance of the candidate hostname.
+    ) -> Result<Self, IdentityError> {
+        let validated_name = Self::validate_domain(&name.into())?;
+
+        // Enforce strict trust boundaries:
+        // Passive observation and reverse DNS can NEVER be ClientDeclared or Correlated
+        match provenance {
+            HostnameProvenance::PassiveDnsObservation | HostnameProvenance::ReverseDnsLookup => {
+                if confidence > HostnameConfidence::Untrusted {
+                    return Err(IdentityError::InconsistentTrust {
+                        provenance,
+                        confidence,
+                    });
+                }
+            }
+            HostnameProvenance::ProtocolDeclared => {
+                // Protocol-declared can be ClientDeclared or Untrusted (if caller explicitly demoted it)
+                if confidence > HostnameConfidence::ClientDeclared {
+                    return Err(IdentityError::InconsistentTrust {
+                        provenance,
+                        confidence,
+                    });
+                }
+            }
+            HostnameProvenance::DnsProxySynthetic => {
+                if confidence > HostnameConfidence::Correlated {
+                    return Err(IdentityError::InconsistentTrust {
+                        provenance,
+                        confidence,
+                    });
+                }
+            }
+            HostnameProvenance::Manual => {}
+        }
+
+        Ok(Self {
+            name: validated_name,
+            confidence,
+            provenance,
+        })
+    }
+
+    /// Constructs a client-declared hostname (e.g. SOCKS5 domain ATYP 0x03 or HTTP CONNECT).
+    pub fn new_client_declared(name: impl Into<String>) -> Result<Self, IdentityError> {
+        Self::new(
+            name,
+            HostnameProvenance::ProtocolDeclared,
+            HostnameConfidence::ClientDeclared,
+        )
+    }
+
+    /// Constructs a correlated hostname from a local DNS proxy or synthetic IP mapping.
+    pub fn new_dns_correlated(name: impl Into<String>) -> Result<Self, IdentityError> {
+        Self::new(
+            name,
+            HostnameProvenance::DnsProxySynthetic,
+            HostnameConfidence::Correlated,
+        )
+    }
+
+    /// Constructs an untrusted candidate hostname observation (e.g. from passive DNS or reverse PTR).
+    pub fn new_untrusted(
+        name: impl Into<String>,
         provenance: HostnameProvenance,
-    },
+    ) -> Result<Self, IdentityError> {
+        Self::new(name, provenance, HostnameConfidence::Untrusted)
+    }
+
+    /// Returns the raw hostname string.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns the trusted hostname only if confidence is Correlated or ClientDeclared.
+    /// Returns `None` if confidence is Untrusted.
+    pub fn trusted_name(&self) -> Option<&str> {
+        if self.confidence >= HostnameConfidence::Correlated {
+            Some(&self.name)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the confidence level of this hostname observation.
+    pub fn confidence(&self) -> HostnameConfidence {
+        self.confidence
+    }
+
+    /// Returns the provenance source of this hostname observation.
+    pub fn provenance(&self) -> HostnameProvenance {
+        self.provenance
+    }
+
+    /// Returns `true` if this observation is untrusted or ambiguous.
+    pub fn is_ambiguous(&self) -> bool {
+        self.confidence == HostnameConfidence::Untrusted
+    }
+}
+
+/// Represents the network destination identity of an outbound connection.
+///
+/// Unlike mutually exclusive representations, `DestinationIdentity` simultaneously preserves:
+/// 1. The target IP endpoint address (`endpoint_ip`), if known or resolved.
+/// 2. The destination port (`port`).
+/// 3. The hostname observation (`hostname`), if declared or observed.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DestinationIdentity {
+    endpoint_ip: Option<IpAddr>,
+    port: u16,
+    hostname: Option<HostnameObservation>,
 }
 
 impl DestinationIdentity {
-    /// Constructs an authoritative `DestinationIdentity` from an explicit protocol domain.
+    /// Creates a `DestinationIdentity` with both optional IP endpoint and optional hostname observation.
+    pub fn new(
+        endpoint_ip: Option<IpAddr>,
+        port: u16,
+        hostname: Option<HostnameObservation>,
+    ) -> Result<Self, IdentityError> {
+        if port == 0 {
+            return Err(IdentityError::InvalidPort);
+        }
+        if endpoint_ip.is_none() && hostname.is_none() {
+            return Err(IdentityError::MissingEndpointAndHostname);
+        }
+        Ok(Self {
+            endpoint_ip,
+            port,
+            hostname,
+        })
+    }
+
+    /// Constructs an identity with strictly an IP address and port (no hostname).
+    pub fn from_ip_and_port(ip: IpAddr, port: u16) -> Result<Self, IdentityError> {
+        Self::new(Some(ip), port, None)
+    }
+
+    /// Convenience constructor for client-declared domains without pre-resolved IP.
     pub fn from_explicit_domain(domain: impl Into<String>, port: u16) -> Self {
-        Self::Hostname {
-            name: domain.into(),
-            port,
-            confidence: HostnameConfidence::Authoritative,
-            provenance: HostnameProvenance::ProtocolExplicit,
-        }
+        Self::from_client_declared(domain, port, None).expect("Valid domain")
     }
 
-    /// Constructs a correlated `DestinationIdentity` from a verified DNS proxy or synthetic mapping.
+    /// Convenience constructor for correlated domains without pre-resolved IP.
     pub fn from_correlated_domain(domain: impl Into<String>, port: u16) -> Self {
-        Self::Hostname {
-            name: domain.into(),
-            port,
-            confidence: HostnameConfidence::Correlated,
-            provenance: HostnameProvenance::DnsProxySynthetic,
-        }
+        let obs = HostnameObservation::new_dns_correlated(domain).expect("Valid domain");
+        Self::new(None, port, Some(obs)).expect("Valid destination")
     }
 
-    /// Constructs an `IpOnly` identity from a socket address.
-    pub fn from_socket_addr(addr: SocketAddr) -> Self {
-        Self::IpOnly {
-            ip: addr.ip(),
-            port: addr.port(),
-        }
-    }
-
-    /// Constructs an `IpOnly` identity from an IP address and port.
-    pub fn from_ip_and_port(ip: IpAddr, port: u16) -> Self {
-        Self::IpOnly { ip, port }
-    }
-
-    /// Constructs an ambiguous destination with an untrusted candidate hostname.
+    /// Convenience constructor for IP with untrusted candidate hostname.
     pub fn from_ip_with_candidate(
         ip: IpAddr,
         port: u16,
         candidate_name: impl Into<String>,
         provenance: HostnameProvenance,
     ) -> Self {
-        Self::IpWithAmbiguousHostname {
-            ip,
-            port,
-            candidate_name: candidate_name.into(),
-            confidence: HostnameConfidence::Untrusted,
-            provenance,
+        Self::from_ip_with_untrusted_candidate(ip, port, candidate_name, provenance)
+            .expect("Valid observation")
+    }
+
+    /// Constructs an identity from a standard socket address.
+    pub fn from_socket_addr(addr: SocketAddr) -> Self {
+        Self {
+            endpoint_ip: Some(addr.ip()),
+            port: addr.port(),
+            hostname: None,
         }
+    }
+
+    /// Constructs an identity with a client-declared domain name and an optional pre-resolved IP.
+    pub fn from_client_declared(
+        domain: impl Into<String>,
+        port: u16,
+        resolved_ip: Option<IpAddr>,
+    ) -> Result<Self, IdentityError> {
+        let obs = HostnameObservation::new_client_declared(domain)?;
+        Self::new(resolved_ip, port, Some(obs))
+    }
+
+    /// Constructs an identity from a verified DNS proxy or synthetic IP mapping.
+    pub fn from_dns_correlated(
+        ip: IpAddr,
+        port: u16,
+        domain: impl Into<String>,
+    ) -> Result<Self, IdentityError> {
+        let obs = HostnameObservation::new_dns_correlated(domain)?;
+        Self::new(Some(ip), port, Some(obs))
+    }
+
+    /// Constructs an identity with an IP endpoint and an untrusted candidate hostname.
+    pub fn from_ip_with_untrusted_candidate(
+        ip: IpAddr,
+        port: u16,
+        candidate: impl Into<String>,
+        provenance: HostnameProvenance,
+    ) -> Result<Self, IdentityError> {
+        let obs = HostnameObservation::new_untrusted(candidate, provenance)?;
+        Self::new(Some(ip), port, Some(obs))
     }
 
     /// Returns the destination port.
     pub fn port(&self) -> u16 {
-        match self {
-            Self::Hostname { port, .. } => *port,
-            Self::IpOnly { port, .. } => *port,
-            Self::IpWithAmbiguousHostname { port, .. } => *port,
-        }
+        self.port
     }
 
-    /// Returns the destination IP address, if present.
+    /// Returns the destination IP address, if known.
     pub fn ip(&self) -> Option<IpAddr> {
-        match self {
-            Self::Hostname { .. } => None,
-            Self::IpOnly { ip, .. } => Some(*ip),
-            Self::IpWithAmbiguousHostname { ip, .. } => Some(*ip),
-        }
+        self.endpoint_ip
     }
 
-    /// Returns the trusted hostname only if confidence is Correlated or Authoritative.
-    ///
-    /// For [`DestinationIdentity::IpOnly`] or [`DestinationIdentity::IpWithAmbiguousHostname`],
-    /// this returns `None`, ensuring domain rules never match against unverified hostnames.
+    /// Returns the underlying hostname observation, if present.
+    pub fn hostname_observation(&self) -> Option<&HostnameObservation> {
+        self.hostname.as_ref()
+    }
+
+    /// Returns the trusted hostname string, or `None` if absent or untrusted.
     pub fn trusted_hostname(&self) -> Option<&str> {
-        match self {
-            Self::Hostname {
-                name, confidence, ..
-            } if *confidence >= HostnameConfidence::Correlated => Some(name),
-            _ => None,
-        }
+        self.hostname.as_ref().and_then(|h| h.trusted_name())
     }
 
     /// Returns any candidate hostname associated with this connection, regardless of trust.
     pub fn candidate_hostname(&self) -> Option<&str> {
-        match self {
-            Self::Hostname { name, .. } => Some(name),
-            Self::IpWithAmbiguousHostname { candidate_name, .. } => Some(candidate_name),
-            Self::IpOnly { .. } => None,
-        }
+        self.hostname.as_ref().map(|h| h.name())
     }
 
-    /// Returns `true` if this destination identity has an ambiguous or untrusted hostname.
+    /// Returns `true` if the connection has an untrusted or ambiguous hostname observation.
     pub fn is_ambiguous(&self) -> bool {
-        matches!(self, Self::IpWithAmbiguousHostname { .. })
+        self.hostname.as_ref().is_some_and(|h| h.is_ambiguous())
+    }
+
+    /// Returns `true` if the identity contains a known IP endpoint.
+    pub fn has_ip(&self) -> bool {
+        self.endpoint_ip.is_some()
+    }
+
+    /// Returns `true` if the identity contains a hostname observation.
+    pub fn has_hostname(&self) -> bool {
+        self.hostname.is_some()
+    }
+
+    /// Returns `true` if the identity simultaneously preserves both an IP endpoint and a hostname.
+    pub fn has_both_ip_and_hostname(&self) -> bool {
+        self.endpoint_ip.is_some() && self.hostname.is_some()
     }
 }
 
 impl fmt::Display for DestinationIdentity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Hostname { name, port, .. } => write!(f, "{name}:{port}"),
-            Self::IpOnly { ip, port } => write!(f, "{ip}:{port}"),
-            Self::IpWithAmbiguousHostname {
-                ip,
-                port,
-                candidate_name,
-                ..
-            } => {
-                write!(f, "{ip}:{port} (~{candidate_name})")
+        match (&self.endpoint_ip, &self.hostname) {
+            (Some(ip), Some(host)) => {
+                if host.is_ambiguous() {
+                    write!(f, "{ip}:{} (~{})", self.port, host.name())
+                } else {
+                    write!(f, "{} ({ip}:{})", host.name(), self.port)
+                }
             }
+            (Some(ip), None) => write!(f, "{ip}:{}", self.port),
+            (None, Some(host)) => write!(f, "{}:{}", host.name(), self.port),
+            (None, None) => write!(f, "<empty>:{}", self.port),
+        }
+    }
+}
+
+/// Normalizes a Windows filesystem path for deterministic case-insensitive comparison.
+pub fn normalize_windows_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    let path_str = path.to_string_lossy();
+    // Normalize path separators: convert forward slashes to backslashes
+    let sanitized = path_str.replace('/', "\\");
+    // Windows file paths are case-insensitive; fold ASCII characters to lowercase
+    normalized.push(sanitized.to_ascii_lowercase());
+    normalized
+}
+
+/// Represents the execution identity of a Windows application process.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ApplicationIdentity {
+    binary_name: Option<String>,
+    normalized_path: Option<PathBuf>,
+    process_id: Option<u32>,
+}
+
+impl ApplicationIdentity {
+    /// Constructs an `ApplicationIdentity` from an executable binary name (e.g. `curl.exe`).
+    pub fn from_binary_name(name: impl AsRef<str>) -> Self {
+        let name_str = name.as_ref().trim().to_ascii_lowercase();
+        Self {
+            binary_name: if name_str.is_empty() {
+                None
+            } else {
+                Some(name_str)
+            },
+            normalized_path: None,
+            process_id: None,
+        }
+    }
+
+    /// Constructs an `ApplicationIdentity` from a filesystem path.
+    pub fn from_path(path: impl AsRef<Path>) -> Self {
+        let p = path.as_ref();
+        let binary_name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.trim().to_ascii_lowercase());
+        let normalized = Some(normalize_windows_path(p));
+
+        Self {
+            binary_name,
+            normalized_path: normalized,
+            process_id: None,
+        }
+    }
+
+    /// Constructs an `ApplicationIdentity` with process metadata.
+    pub fn from_process(pid: u32, path: Option<&Path>) -> Self {
+        let mut id = path.map(Self::from_path).unwrap_or_else(|| Self {
+            binary_name: None,
+            normalized_path: None,
+            process_id: None,
+        });
+        id.process_id = Some(pid);
+        id
+    }
+
+    /// Returns the lowercase executable binary name, if known.
+    pub fn binary_name(&self) -> Option<&str> {
+        self.binary_name.as_deref()
+    }
+
+    /// Returns the normalized lowercase path, if known.
+    pub fn normalized_path(&self) -> Option<&Path> {
+        self.normalized_path.as_deref()
+    }
+
+    /// Returns the originating Windows Process ID (PID), if known.
+    pub fn process_id(&self) -> Option<u32> {
+        self.process_id
+    }
+
+    /// Evaluates if this application identity matches a binary name (case-insensitive).
+    pub fn matches_binary_name(&self, expected: &str) -> bool {
+        if let Some(name) = &self.binary_name {
+            name.eq_ignore_ascii_case(expected.trim())
+        } else {
+            false
+        }
+    }
+
+    /// Evaluates if this application identity matches a path (case and separator normalized).
+    pub fn matches_path(&self, expected: &Path) -> bool {
+        if let Some(norm_path) = &self.normalized_path {
+            let expected_norm = normalize_windows_path(expected);
+            norm_path == &expected_norm
+        } else {
+            false
         }
     }
 }
@@ -190,56 +479,108 @@ mod tests {
     use std::net::{Ipv4Addr, Ipv6Addr};
 
     #[test]
-    fn test_explicit_domain_trust() {
-        let dest = DestinationIdentity::from_explicit_domain("example.com", 443);
+    fn test_destination_identity_preserves_both_ip_and_hostname() {
+        let ip = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 5));
+        let dest = DestinationIdentity::from_client_declared("api.example.com", 443, Some(ip))
+            .expect("Valid destination");
+
         assert_eq!(dest.port(), 443);
-        assert_eq!(dest.ip(), None);
-        assert_eq!(dest.trusted_hostname(), Some("example.com"));
-        assert_eq!(dest.candidate_hostname(), Some("example.com"));
-        assert!(!dest.is_ambiguous());
-    }
-
-    #[test]
-    fn test_correlated_domain_trust() {
-        let dest = DestinationIdentity::from_correlated_domain("api.service.internal", 8080);
-        assert_eq!(dest.trusted_hostname(), Some("api.service.internal"));
-        assert!(!dest.is_ambiguous());
-    }
-
-    #[test]
-    fn test_ip_only_destination() {
-        let ip = IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34));
-        let dest = DestinationIdentity::from_ip_and_port(ip, 80);
-        assert_eq!(dest.port(), 80);
         assert_eq!(dest.ip(), Some(ip));
-        assert_eq!(dest.trusted_hostname(), None);
-        assert_eq!(dest.candidate_hostname(), None);
+        assert_eq!(dest.trusted_hostname(), Some("api.example.com"));
+        assert_eq!(dest.candidate_hostname(), Some("api.example.com"));
+        assert!(dest.has_ip());
+        assert!(dest.has_hostname());
+        assert!(dest.has_both_ip_and_hostname());
         assert!(!dest.is_ambiguous());
     }
 
     #[test]
-    fn test_ambiguous_hostname_untrusted() {
+    fn test_trust_boundary_rejects_inconsistent_confidence() {
+        // Reverse DNS cannot claim ClientDeclared confidence
+        let err = HostnameObservation::new(
+            "example.com",
+            HostnameProvenance::ReverseDnsLookup,
+            HostnameConfidence::ClientDeclared,
+        )
+        .unwrap_err();
+
+        match err {
+            IdentityError::InconsistentTrust {
+                provenance,
+                confidence,
+            } => {
+                assert_eq!(provenance, HostnameProvenance::ReverseDnsLookup);
+                assert_eq!(confidence, HostnameConfidence::ClientDeclared);
+            }
+            other => panic!("Unexpected error: {other:?}"),
+        }
+
+        // Passive DNS cannot claim Correlated confidence
+        let err2 = HostnameObservation::new(
+            "example.com",
+            HostnameProvenance::PassiveDnsObservation,
+            HostnameConfidence::Correlated,
+        )
+        .unwrap_err();
+        assert!(matches!(err2, IdentityError::InconsistentTrust { .. }));
+    }
+
+    #[test]
+    fn test_invalid_domain_syntax_rejected() {
+        assert!(matches!(
+            HostnameObservation::new_client_declared(""),
+            Err(IdentityError::InvalidDomain(_))
+        ));
+        assert!(matches!(
+            HostnameObservation::new_client_declared(".example.com"),
+            Err(IdentityError::InvalidDomain(_))
+        ));
+        assert!(matches!(
+            HostnameObservation::new_client_declared("example..com"),
+            Err(IdentityError::InvalidDomain(_))
+        ));
+        assert!(matches!(
+            HostnameObservation::new_client_declared("exam ple.com"),
+            Err(IdentityError::InvalidDomain(_))
+        ));
+    }
+
+    #[test]
+    fn test_untrusted_candidate_does_not_produce_trusted_hostname() {
         let ip = IpAddr::V4(Ipv4Addr::new(104, 26, 10, 1));
-        let dest = DestinationIdentity::from_ip_with_candidate(
+        let dest = DestinationIdentity::from_ip_with_untrusted_candidate(
             ip,
             443,
-            "suspicious.example.com",
+            "login.bank.com",
             HostnameProvenance::PassiveDnsObservation,
-        );
-        assert_eq!(dest.port(), 443);
+        )
+        .expect("Valid observation");
+
         assert_eq!(dest.ip(), Some(ip));
-        // Trusted hostname MUST be None to prevent false domain rule matches
         assert_eq!(dest.trusted_hostname(), None);
-        // Candidate hostname is available for logging/diagnostics
-        assert_eq!(dest.candidate_hostname(), Some("suspicious.example.com"));
+        assert_eq!(dest.candidate_hostname(), Some("login.bank.com"));
         assert!(dest.is_ambiguous());
     }
 
     #[test]
-    fn test_ipv6_destination() {
+    fn test_application_identity_windows_normalization() {
+        let path1 = Path::new("C:\\Program Files\\App\\Tool.EXE");
+        let path2 = Path::new("c:/program files/app/tool.exe");
+
+        let app1 = ApplicationIdentity::from_path(path1);
+        let app2 = ApplicationIdentity::from_path(path2);
+
+        assert_eq!(app1.binary_name(), Some("tool.exe"));
+        assert_eq!(app2.binary_name(), Some("tool.exe"));
+        assert!(app1.matches_binary_name("TOOL.exe"));
+        assert!(app1.matches_path(path2));
+        assert!(app2.matches_path(path1));
+    }
+
+    #[test]
+    fn test_destination_identity_invalid_port() {
         let ip = IpAddr::V6(Ipv6Addr::LOCALHOST);
-        let dest = DestinationIdentity::from_ip_and_port(ip, 9050);
-        assert_eq!(dest.ip(), Some(ip));
-        assert_eq!(dest.port(), 9050);
+        let err = DestinationIdentity::from_ip_and_port(ip, 0).unwrap_err();
+        assert_eq!(err, IdentityError::InvalidPort);
     }
 }
