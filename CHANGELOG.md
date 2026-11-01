@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Incomplete destination semantics with `EndpointResolution` (`IntentionalIp` vs `MissingHostname`) and indeterminate domain rule handling preventing silent Direct leaks (#31).
 - Recursive matcher validation across `PortMatcher`, `IpNetworkMatcher`, `DomainPattern`, and `ApplicationMatcher` closing public construction bypasses (#29).
 - Pure, deterministic proxy failure decision engine (`RuleEngine::decide_proxy_failure` and `ProxyFailureError`) with cycle detection and explicit policy routing (#29).
 - Configuration validation boundary (`RoutingPolicy::validate` and `RuleEngine::validate_configuration`) checking proxy references across default action, unknown destination policy, and fallback proxy (#29).
@@ -35,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub issue templates, pull request template, and Dependabot configuration.
 
 ### Changed
+- Corrected `FwpsApplyModifiedLayerData0` documentation in `ADR-0002` and `PROXLYN_GAP_ANALYSIS.md` to reflect `void` return type per Microsoft WDK specifications (#31).
+- Documented remaining architectural limitations including textual application identity, pure failure decisions vs live health monitoring, and pure rule engine scope (#31).
 - Clarified WFP `localRedirectContext` ownership transfer to WFP upon flow modification and distinguished terminating callouts from inspection callouts in `ADR-0002` (#21).
 - Clarified KMDF lifecycle management benefits and emergency watchdog status in `ADR-0002` (#21).
 - Corrected WFP API identifiers in `ADR-0002`, `overview.md`, and gap analysis (`remoteAddressAndPort`, `localRedirectTargetPID`, `localRedirectHandle`, removing nonexistent `FWP_ACTION_REDIRECT`, `localRedirectAddress`, `localRedirectPort`) (#19).

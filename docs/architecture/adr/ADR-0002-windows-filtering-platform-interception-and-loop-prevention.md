@@ -16,7 +16,7 @@ Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwps
 2. **Correct WFP Redirection Identifiers:**
    - In `FWPS_CONNECT_REQUEST0`, connection destination modification is performed via the documented member **`remoteAddressAndPort`** (of type `SOCKADDR_STORAGE`), which holds the target IP address and port. Members named `localRedirectAddress` and `localRedirectPort` do not exist.
    - For local redirection, the callout must set **`localRedirectTargetPID`** to the process ID of the local proxy listener service, and provide a valid redirection handle in **`localRedirectHandle`** obtained from `FwpsRedirectHandleCreate0`.
-   - Modifying `remoteAddressAndPort` requires acquiring a writable layer data pointer via `FwpsAcquireWritableLayerDataPointer0`, applying changes via `FwpsApplyModifiedLayerData0`, and setting `classifyOut->actionType = FWP_ACTION_PERMIT`. There is no constant named `FWP_ACTION_REDIRECT`.
+   - Modifying `remoteAddressAndPort` requires acquiring a writable layer data pointer via `FwpsAcquireWritableLayerDataPointer0`, applying changes via `FwpsApplyModifiedLayerData0`, and setting `classifyOut->actionType = FWP_ACTION_PERMIT`. There is no constant named `FWP_ACTION_REDIRECT`. Per Microsoft WDK documentation, `FwpsApplyModifiedLayerData0` returns `void` (it does not return an `NTSTATUS` status code); error handling is governed by whether `FwpsAcquireWritableLayerDataPointer0` succeeded prior to modifying layer data.
 3. **Destination Recovery vs. Loop Prevention:**
    - On the accepted socket, **`SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`** returns an *opaque tracking BLOB* created by WFP. This record is passed to **`SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS`** on outbound proxy sockets to inform WFP (`FwpsQueryConnectionRedirectState0`) that the outbound connection belongs to the proxied session (`FWPS_CONNECTION_REDIRECTED_BY_SELF`), preventing recursive redirection loops.
    - Original destination parameters (target IP, port, and client PID) must be attached by the kernel callout to **`FWPS_CONNECT_REQUEST0::localRedirectContext`** (with length `localRedirectContextSize`) and retrieved by the user-mode service via **`SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`**.
@@ -60,3 +60,9 @@ Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwps
 ### Negative / Trade-offs
 - Milestone 5 driver development requires the Windows Driver Kit (WDK) and test-signing mode (`bcdedit /set testsigning on`) on local development machines.
 - KMDF adds a dependency on `WDFLDR.SYS` (standard on modern Windows).
+
+### Architectural Boundaries and Remaining Limitations
+1. **Application Identity:** Application identification currently operates via Windows textual path normalization (case-folding and separator conversion) and process ID attribution. Full binary hash verification, NTFS symlink/alias resolution, and PID recycling mitigation are deferred to Windows integration in Milestone 5.
+2. **Pure Failure Decision vs. Live Availability:** `decide_proxy_failure` is a pure deterministic decision function. Live upstream socket health monitoring, active probing, and connection pooling are deferred to Milestone 3 / 4.
+3. **Driver Watchdog Status:** The emergency watchdog counter and fail-safe bypass mechanism are architectural design requirements for Milestone 5, not yet implemented in user space.
+4. **Pure Rule Engine Scope:** The pure Rust rule engine guarantees configuration and matching invariants; system-wide 'zero leak' guarantees require the kernel WFP driver and OS network adapter bindings.
