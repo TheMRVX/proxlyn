@@ -41,6 +41,19 @@ pub enum RuleValidationError {
     /// Referenced proxy ID is not registered in the proxy pool.
     #[error("Referenced proxy ID {0} is not registered in the proxy pool")]
     UnknownProxyId(u32),
+
+    /// Application matcher specification is invalid.
+    #[error("Invalid application specification: {0}")]
+    InvalidApplication(String),
+
+    /// Dangling proxy reference in policy configuration or rule action.
+    #[error("Dangling proxy reference in {location}: proxy ID {proxy_id} is not registered")]
+    DanglingProxyReference {
+        /// Where the dangling proxy reference occurred.
+        location: &'static str,
+        /// The unregistered proxy ID.
+        proxy_id: u32,
+    },
 }
 
 /// IP network CIDR representation for IPv4 and IPv6 matching.
@@ -55,6 +68,31 @@ pub enum IpNetworkMatcher {
 }
 
 impl IpNetworkMatcher {
+    /// Validates the network matcher prefix length invariants.
+    pub fn validate(&self) -> Result<(), RuleValidationError> {
+        match self {
+            Self::Exact(_) => Ok(()),
+            Self::Ipv4Net(_, prefix) => {
+                if *prefix > 32 {
+                    Err(RuleValidationError::InvalidCidr(format!(
+                        "IPv4 prefix {prefix} exceeds 32"
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+            Self::Ipv6Net(_, prefix) => {
+                if *prefix > 128 {
+                    Err(RuleValidationError::InvalidCidr(format!(
+                        "IPv6 prefix {prefix} exceeds 128"
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
     /// Parses an IPv4 or IPv6 CIDR string such as `192.168.1.0/24` or `fd00::/8`.
     pub fn parse_cidr(s: &str) -> Result<Self, RuleValidationError> {
         let (ip_str, prefix_str) = s
@@ -93,6 +131,9 @@ impl IpNetworkMatcher {
         match (self, ip) {
             (Self::Exact(expected), actual) => *expected == actual,
             (Self::Ipv4Net(net, prefix), IpAddr::V4(actual)) => {
+                if *prefix > 32 {
+                    return false;
+                }
                 let mask = if *prefix == 0 {
                     0u32
                 } else {
@@ -103,6 +144,9 @@ impl IpNetworkMatcher {
                 net_u32 == actual_u32
             }
             (Self::Ipv6Net(net, prefix), IpAddr::V6(actual)) => {
+                if *prefix > 128 {
+                    return false;
+                }
                 let mask = if *prefix == 0 {
                     0u128
                 } else {
@@ -221,6 +265,33 @@ impl DomainPattern {
         Ok(())
     }
 
+    /// Validates the domain pattern invariants.
+    pub fn validate(&self) -> Result<(), RuleValidationError> {
+        match self {
+            Self::Any => Ok(()),
+            Self::Exact(domain) => {
+                let trimmed = domain.trim();
+                if trimmed.is_empty() {
+                    return Err(RuleValidationError::InvalidDomainPattern(
+                        domain.clone(),
+                        "Pattern cannot be empty".to_string(),
+                    ));
+                }
+                Self::validate_domain_chars(trimmed, domain)
+            }
+            Self::Wildcard { suffix, .. } => {
+                let trimmed = suffix.trim();
+                if trimmed.is_empty() {
+                    return Err(RuleValidationError::InvalidDomainPattern(
+                        suffix.clone(),
+                        "Wildcard suffix cannot be empty".to_string(),
+                    ));
+                }
+                Self::validate_domain_chars(trimmed, suffix)
+            }
+        }
+    }
+
     /// Evaluates whether a candidate hostname matches this pattern.
     pub fn matches(&self, hostname: &str) -> bool {
         let host = hostname.trim().to_ascii_lowercase();
@@ -255,6 +326,15 @@ pub enum TargetMatcher {
 }
 
 impl TargetMatcher {
+    /// Validates the target matcher criteria.
+    pub fn validate(&self) -> Result<(), RuleValidationError> {
+        match self {
+            Self::Any => Ok(()),
+            Self::Domain(pattern) => pattern.validate(),
+            Self::Ip(net) => net.validate(),
+        }
+    }
+
     /// Evaluates this matcher against a [`DestinationIdentity`].
     ///
     /// # Safety and Hostname Integrity
@@ -295,6 +375,31 @@ pub enum ApplicationMatcher {
 }
 
 impl ApplicationMatcher {
+    /// Validates the application matcher criteria.
+    pub fn validate(&self) -> Result<(), RuleValidationError> {
+        match self {
+            Self::Any => Ok(()),
+            Self::BinaryName(name) => {
+                if name.trim().is_empty() {
+                    Err(RuleValidationError::InvalidApplication(
+                        "Binary executable name cannot be empty".to_string(),
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+            Self::FullPath(path) => {
+                if path.as_os_str().is_empty() {
+                    Err(RuleValidationError::InvalidApplication(
+                        "Application full path cannot be empty".to_string(),
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
     /// Evaluates if an application matches the given connection context.
     pub fn matches(&self, ctx: &ConnectionContext<'_>) -> bool {
         match self {
@@ -341,6 +446,32 @@ pub enum PortMatcher {
 }
 
 impl PortMatcher {
+    /// Validates the port matcher criteria.
+    pub fn validate(&self) -> Result<(), RuleValidationError> {
+        match self {
+            Self::Any => Ok(()),
+            Self::Single(port) => {
+                if *port == 0 {
+                    Err(RuleValidationError::ZeroPort)
+                } else {
+                    Ok(())
+                }
+            }
+            Self::Range(min, max) => {
+                if *min == 0 || *max == 0 {
+                    Err(RuleValidationError::ZeroPort)
+                } else if min > max {
+                    Err(RuleValidationError::ReversedPortRange {
+                        min: *min,
+                        max: *max,
+                    })
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
     /// Constructs a validated single-port matcher.
     pub fn single(port: u16) -> Result<Self, RuleValidationError> {
         if port == 0 {
@@ -369,7 +500,13 @@ impl PortMatcher {
         match self {
             Self::Any => true,
             Self::Single(p) => *p == port,
-            Self::Range(min, max) => port >= *min && port <= *max,
+            Self::Range(min, max) => {
+                if min > max || *min == 0 || *max == 0 {
+                    false
+                } else {
+                    port >= *min && port <= *max
+                }
+            }
         }
     }
 }
@@ -431,6 +568,18 @@ impl Rule {
                 }
             }
         }
+
+        // Recursively validate matchers
+        for app in &self.applications {
+            app.validate()?;
+        }
+        for port in &self.ports {
+            port.validate()?;
+        }
+        for target in &self.targets {
+            target.validate()?;
+        }
+
         Ok(())
     }
 
@@ -495,6 +644,11 @@ impl ProxyRegistry {
     /// Returns the number of registered proxies.
     pub fn count(&self) -> usize {
         self.proxies.len()
+    }
+
+    /// Removes a proxy configuration by ID, returning it if present.
+    pub fn remove(&mut self, id: u32) -> Option<ProxyConfig> {
+        self.proxies.remove(&id)
     }
 }
 
@@ -562,6 +716,38 @@ impl RoutingPolicy {
             proxy_failure_policy: ProxyFailurePolicy::BypassDirect,
         }
     }
+
+    /// Validates that all proxy references within the policy exist in the provided registry.
+    pub fn validate(&self, registry: &ProxyRegistry) -> Result<(), RuleValidationError> {
+        if let RuleAction::Proxy(id) = self.default_action {
+            if !registry.contains(id) {
+                return Err(RuleValidationError::DanglingProxyReference {
+                    location: "Default action",
+                    proxy_id: id,
+                });
+            }
+        }
+
+        if let UnknownDestinationPolicy::RouteToProxy(id) = self.unknown_destination_policy {
+            if !registry.contains(id) {
+                return Err(RuleValidationError::DanglingProxyReference {
+                    location: "UnknownDestinationPolicy::RouteToProxy",
+                    proxy_id: id,
+                });
+            }
+        }
+
+        if let ProxyFailurePolicy::FallbackProxy(id) = self.proxy_failure_policy {
+            if !registry.contains(id) {
+                return Err(RuleValidationError::DanglingProxyReference {
+                    location: "ProxyFailurePolicy::FallbackProxy",
+                    proxy_id: id,
+                });
+            }
+        }
+
+        Ok(())
+    }
 }
 
 /// Connection evaluation context passed to the rule engine.
@@ -606,6 +792,26 @@ impl<'a> ConnectionContext<'a> {
     }
 }
 
+/// Errors occurring during proxy failure decision evaluation.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProxyFailureError {
+    /// Target proxy is not registered in the proxy pool.
+    #[error("Proxy ID {0} is not registered in the proxy pool")]
+    UnregisteredProxy(u32),
+
+    /// Fallback proxy chain resulted in a cycle or self-referential loop.
+    #[error("Proxy fallback cycle detected involving proxy ID {0}")]
+    FallbackCycle(u32),
+
+    /// Fallback proxy target is unavailable.
+    #[error("Fallback proxy ID {0} is unavailable")]
+    FallbackUnavailable(u32),
+
+    /// Connection rejected by fail-closed proxy failure policy.
+    #[error("Connection rejected by fail-closed proxy failure policy")]
+    FailClosed,
+}
+
 /// Ordered rule evaluation engine.
 #[derive(Debug, Clone)]
 pub struct RuleEngine {
@@ -629,9 +835,71 @@ impl RuleEngine {
         }
     }
 
+    /// Creates a new `RuleEngine` with a pre-populated proxy registry and validated policy.
+    pub fn with_registry_and_policy(
+        proxy_registry: ProxyRegistry,
+        policy: RoutingPolicy,
+    ) -> Result<Self, RuleValidationError> {
+        policy.validate(&proxy_registry)?;
+        Ok(Self {
+            rules: Vec::new(),
+            policy,
+            proxy_registry,
+        })
+    }
+
     /// Registers a proxy configuration into the engine's registry.
     pub fn register_proxy(&mut self, id: u32, config: ProxyConfig) {
         self.proxy_registry.register(id, config);
+    }
+
+    /// Deregisters a proxy configuration from the registry.
+    ///
+    /// Rejects deregistration if the proxy ID is actively referenced in any rule,
+    /// the default action, unknown destination policy, or proxy failure policy.
+    pub fn deregister_proxy(&mut self, id: u32) -> Result<(), RuleValidationError> {
+        // Check active rules
+        for rule in &self.rules {
+            if let RuleAction::Proxy(ref_id) = rule.action {
+                if ref_id == id {
+                    return Err(RuleValidationError::DanglingProxyReference {
+                        location: "Active rule action",
+                        proxy_id: id,
+                    });
+                }
+            }
+        }
+
+        // Check policy references
+        if let RuleAction::Proxy(ref_id) = self.policy.default_action {
+            if ref_id == id {
+                return Err(RuleValidationError::DanglingProxyReference {
+                    location: "Default action",
+                    proxy_id: id,
+                });
+            }
+        }
+        if let UnknownDestinationPolicy::RouteToProxy(ref_id) =
+            self.policy.unknown_destination_policy
+        {
+            if ref_id == id {
+                return Err(RuleValidationError::DanglingProxyReference {
+                    location: "UnknownDestinationPolicy::RouteToProxy",
+                    proxy_id: id,
+                });
+            }
+        }
+        if let ProxyFailurePolicy::FallbackProxy(ref_id) = self.policy.proxy_failure_policy {
+            if ref_id == id {
+                return Err(RuleValidationError::DanglingProxyReference {
+                    location: "ProxyFailurePolicy::FallbackProxy",
+                    proxy_id: id,
+                });
+            }
+        }
+
+        self.proxy_registry.remove(id);
+        Ok(())
     }
 
     /// Validates and adds a rule to the end of the evaluation list.
@@ -641,9 +909,76 @@ impl RuleEngine {
         Ok(())
     }
 
+    /// Atomically replaces or sets the active routing policy.
+    ///
+    /// Validates all proxy references against the current proxy registry before applying.
+    /// If validation fails, the active policy is left intact and unmodified.
+    pub fn set_policy(&mut self, policy: RoutingPolicy) -> Result<(), RuleValidationError> {
+        policy.validate(&self.proxy_registry)?;
+        self.policy = policy;
+        Ok(())
+    }
+
+    /// Atomically replaces the active ruleset.
+    ///
+    /// Validates every rule against the current proxy registry before applying.
+    /// If any rule fails validation, the active ruleset is left intact and unmodified.
+    pub fn set_rules(&mut self, rules: Vec<Rule>) -> Result<(), RuleValidationError> {
+        for rule in &rules {
+            rule.validate(Some(&self.proxy_registry))?;
+        }
+        self.rules = rules;
+        Ok(())
+    }
+
+    /// Validates the entire engine configuration (all rules and policy against registry).
+    pub fn validate_configuration(&self) -> Result<(), RuleValidationError> {
+        self.policy.validate(&self.proxy_registry)?;
+        for rule in &self.rules {
+            rule.validate(Some(&self.proxy_registry))?;
+        }
+        Ok(())
+    }
+
     /// Returns a reference to the active routing policy.
     pub fn policy(&self) -> &RoutingPolicy {
         &self.policy
+    }
+
+    /// Evaluates the deterministic proxy failure decision for a failed upstream proxy.
+    ///
+    /// # Safety and Policy Adherence
+    /// - `ProxyFailurePolicy::FailClosed`: returns `Ok(RuleAction::Block)`.
+    /// - `ProxyFailurePolicy::BypassDirect`: returns `Ok(RuleAction::Direct)` (only when explicitly configured).
+    /// - `ProxyFailurePolicy::FallbackProxy(target_id)`: validates that `target_id` is registered, is not
+    ///   the failed proxy (cycle detection), and is reported available by `is_available`.
+    ///
+    /// Never silently falls back to `RuleAction::Direct` unless explicitly configured.
+    pub fn decide_proxy_failure(
+        &self,
+        failed_proxy_id: u32,
+        is_available: impl Fn(u32) -> bool,
+    ) -> Result<RuleAction, ProxyFailureError> {
+        if !self.proxy_registry.contains(failed_proxy_id) {
+            return Err(ProxyFailureError::UnregisteredProxy(failed_proxy_id));
+        }
+
+        match self.policy.proxy_failure_policy {
+            ProxyFailurePolicy::FailClosed => Ok(RuleAction::Block),
+            ProxyFailurePolicy::BypassDirect => Ok(RuleAction::Direct),
+            ProxyFailurePolicy::FallbackProxy(target_id) => {
+                if target_id == failed_proxy_id {
+                    return Err(ProxyFailureError::FallbackCycle(target_id));
+                }
+                if !self.proxy_registry.contains(target_id) {
+                    return Err(ProxyFailureError::UnregisteredProxy(target_id));
+                }
+                if !is_available(target_id) {
+                    return Err(ProxyFailureError::FallbackUnavailable(target_id));
+                }
+                Ok(RuleAction::Proxy(target_id))
+            }
+        }
     }
 
     /// Evaluates the connection context sequentially according to policy and rule precedence.
@@ -1077,5 +1412,230 @@ mod tests {
         let (action, rule_name) = engine.evaluate(&ctx);
         assert_eq!(action, RuleAction::Proxy(5));
         assert_eq!(rule_name, "App Path Rule");
+    }
+
+    #[test]
+    fn test_direct_matcher_validation_bypasses_caught() {
+        let mut engine = RuleEngine::new(RuleAction::Direct);
+
+        // 1. Reversed port range: PortMatcher::Range(500, 100)
+        let reversed_port = PortMatcher::Range(500, 100);
+        assert_eq!(
+            reversed_port.validate(),
+            Err(RuleValidationError::ReversedPortRange { min: 500, max: 100 })
+        );
+        let mut rule1 = Rule::new("Reversed Port Rule", RuleAction::Direct).unwrap();
+        rule1.ports.push(reversed_port);
+        assert_eq!(
+            engine.add_rule(rule1),
+            Err(RuleValidationError::ReversedPortRange { min: 500, max: 100 })
+        );
+
+        // 2. Zero port: PortMatcher::Single(0)
+        let zero_port = PortMatcher::Single(0);
+        assert_eq!(zero_port.validate(), Err(RuleValidationError::ZeroPort));
+        let mut rule2 = Rule::new("Zero Port Rule", RuleAction::Direct).unwrap();
+        rule2.ports.push(zero_port);
+        assert_eq!(engine.add_rule(rule2), Err(RuleValidationError::ZeroPort));
+
+        // 3. Invalid IPv4 prefix > 32: IpNetworkMatcher::Ipv4Net(ip, 33)
+        let invalid_ipv4 = IpNetworkMatcher::Ipv4Net(Ipv4Addr::new(10, 0, 0, 0), 33);
+        assert_eq!(
+            invalid_ipv4.validate(),
+            Err(RuleValidationError::InvalidCidr(
+                "IPv4 prefix 33 exceeds 32".to_string()
+            ))
+        );
+        let mut rule3 = Rule::new("Invalid IPv4 CIDR Rule", RuleAction::Direct).unwrap();
+        rule3.targets.push(TargetMatcher::Ip(invalid_ipv4));
+        assert_eq!(
+            engine.add_rule(rule3),
+            Err(RuleValidationError::InvalidCidr(
+                "IPv4 prefix 33 exceeds 32".to_string()
+            ))
+        );
+
+        // 4. Invalid IPv6 prefix > 128: IpNetworkMatcher::Ipv6Net(ip, 129)
+        let invalid_ipv6 = IpNetworkMatcher::Ipv6Net(Ipv6Addr::LOCALHOST, 129);
+        assert_eq!(
+            invalid_ipv6.validate(),
+            Err(RuleValidationError::InvalidCidr(
+                "IPv6 prefix 129 exceeds 128".to_string()
+            ))
+        );
+        let mut rule4 = Rule::new("Invalid IPv6 CIDR Rule", RuleAction::Direct).unwrap();
+        rule4.targets.push(TargetMatcher::Ip(invalid_ipv6));
+        assert_eq!(
+            engine.add_rule(rule4),
+            Err(RuleValidationError::InvalidCidr(
+                "IPv6 prefix 129 exceeds 128".to_string()
+            ))
+        );
+
+        // 5. Empty domain pattern: DomainPattern::Exact(String::new())
+        let empty_domain = DomainPattern::Exact(String::new());
+        assert_eq!(
+            empty_domain.validate(),
+            Err(RuleValidationError::InvalidDomainPattern(
+                String::new(),
+                "Pattern cannot be empty".to_string()
+            ))
+        );
+        let mut rule5 = Rule::new("Empty Domain Rule", RuleAction::Direct).unwrap();
+        rule5.targets.push(TargetMatcher::Domain(empty_domain));
+        assert_eq!(
+            engine.add_rule(rule5),
+            Err(RuleValidationError::InvalidDomainPattern(
+                String::new(),
+                "Pattern cannot be empty".to_string()
+            ))
+        );
+
+        // 6. Empty wildcard suffix: DomainPattern::Wildcard
+        let empty_wildcard = DomainPattern::Wildcard {
+            suffix: String::new(),
+            apex_policy: WildcardApexPolicy::IncludeApex,
+        };
+        assert_eq!(
+            empty_wildcard.validate(),
+            Err(RuleValidationError::InvalidDomainPattern(
+                String::new(),
+                "Wildcard suffix cannot be empty".to_string()
+            ))
+        );
+
+        // 7. Empty binary name application matcher
+        let empty_app = ApplicationMatcher::BinaryName("   ".to_string());
+        assert_eq!(
+            empty_app.validate(),
+            Err(RuleValidationError::InvalidApplication(
+                "Binary executable name cannot be empty".to_string()
+            ))
+        );
+        let mut rule7 = Rule::new("Empty App Name Rule", RuleAction::Direct).unwrap();
+        rule7.applications.push(empty_app);
+        assert_eq!(
+            engine.add_rule(rule7),
+            Err(RuleValidationError::InvalidApplication(
+                "Binary executable name cannot be empty".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_dangling_proxy_reference_locations() {
+        let registry = ProxyRegistry::new(); // empty
+
+        // Location 1: Default action with unregistered proxy
+        let policy1 = RoutingPolicy::new(RuleAction::Proxy(99));
+        assert_eq!(
+            policy1.validate(&registry),
+            Err(RuleValidationError::DanglingProxyReference {
+                location: "Default action",
+                proxy_id: 99,
+            })
+        );
+
+        // Location 2: UnknownDestinationPolicy::RouteToProxy(88)
+        let mut policy2 = RoutingPolicy::desktop_permissive();
+        policy2.unknown_destination_policy = UnknownDestinationPolicy::RouteToProxy(88);
+        assert_eq!(
+            policy2.validate(&registry),
+            Err(RuleValidationError::DanglingProxyReference {
+                location: "UnknownDestinationPolicy::RouteToProxy",
+                proxy_id: 88,
+            })
+        );
+
+        // Location 3: ProxyFailurePolicy::FallbackProxy(77)
+        let mut policy3 = RoutingPolicy::desktop_permissive();
+        policy3.proxy_failure_policy = ProxyFailurePolicy::FallbackProxy(77);
+        assert_eq!(
+            policy3.validate(&registry),
+            Err(RuleValidationError::DanglingProxyReference {
+                location: "ProxyFailurePolicy::FallbackProxy",
+                proxy_id: 77,
+            })
+        );
+    }
+
+    #[test]
+    fn test_configuration_update_atomicity_and_deregistration() {
+        let mut engine = RuleEngine::new(RuleAction::Direct);
+        engine.register_proxy(1, dummy_proxy());
+
+        // Add valid rule
+        let mut rule = Rule::new("Valid Rule", RuleAction::Proxy(1)).unwrap();
+        rule.ports.push(PortMatcher::single(80).unwrap());
+        assert!(engine.add_rule(rule).is_ok());
+
+        // Attempting to set an invalid policy with dangling proxy 999 must leave policy intact
+        let invalid_policy = RoutingPolicy::new(RuleAction::Proxy(999));
+        assert!(engine.set_policy(invalid_policy).is_err());
+        assert_eq!(engine.policy().default_action, RuleAction::Direct);
+
+        // Attempting to deregister proxy 1 while actively used by rule must fail
+        let dereg_err = engine.deregister_proxy(1).unwrap_err();
+        assert_eq!(
+            dereg_err,
+            RuleValidationError::DanglingProxyReference {
+                location: "Active rule action",
+                proxy_id: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn test_deterministic_proxy_failure_decisions() {
+        let mut engine = RuleEngine::new(RuleAction::Direct);
+        engine.register_proxy(1, dummy_proxy());
+        engine.register_proxy(2, dummy_proxy());
+
+        // 1. FailClosed policy
+        let mut fc_engine = RuleEngine::with_policy(RoutingPolicy::enterprise_fail_closed());
+        fc_engine.register_proxy(1, dummy_proxy());
+        assert_eq!(
+            fc_engine.decide_proxy_failure(1, |_| true),
+            Ok(RuleAction::Block)
+        );
+
+        // 2. BypassDirect policy
+        let mut bd_engine = RuleEngine::with_policy(RoutingPolicy::desktop_permissive());
+        bd_engine.register_proxy(1, dummy_proxy());
+        assert_eq!(
+            bd_engine.decide_proxy_failure(1, |_| true),
+            Ok(RuleAction::Direct)
+        );
+
+        // 3. FallbackProxy with available target
+        let mut fb_policy = RoutingPolicy::new(RuleAction::Block);
+        fb_policy.proxy_failure_policy = ProxyFailurePolicy::FallbackProxy(2);
+        let mut fb_engine = RuleEngine::with_policy(fb_policy);
+        fb_engine.register_proxy(1, dummy_proxy());
+        fb_engine.register_proxy(2, dummy_proxy());
+
+        // Available fallback
+        assert_eq!(
+            fb_engine.decide_proxy_failure(1, |id| id == 2),
+            Ok(RuleAction::Proxy(2))
+        );
+
+        // Unavailable fallback
+        assert_eq!(
+            fb_engine.decide_proxy_failure(1, |_| false),
+            Err(ProxyFailureError::FallbackUnavailable(2))
+        );
+
+        // 4. Fallback cycle: failed proxy is proxy 2, and fallback target is also proxy 2
+        assert_eq!(
+            fb_engine.decide_proxy_failure(2, |_| true),
+            Err(ProxyFailureError::FallbackCycle(2))
+        );
+
+        // 5. Unregistered failed proxy
+        assert_eq!(
+            fb_engine.decide_proxy_failure(999, |_| true),
+            Err(ProxyFailureError::UnregisteredProxy(999))
+        );
     }
 }
