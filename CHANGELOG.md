@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `ApplicationIdentity` with Windows-aware path normalization (case-folding, separator conversion, binary name extraction) and process ID attribution (#23).
+- `HostnameObservation` with validated constructors (`new_client_declared`, `new_dns_correlated`, `new_untrusted`) establishing strict trust boundaries and rejecting forged confidence levels (#23).
+- Redesigned `DestinationIdentity` to simultaneously retain both destination IP endpoints and observed hostnames, enabling concurrent IP/CIDR and domain evaluation (#23).
 - `DestinationIdentity`, `HostnameConfidence`, and `HostnameProvenance` abstractions in `proxlyn-core` resolving the hostname-matching gap between transparent WFP interception and domain rules (#19).
 - Rule evaluation engine (`RuleEngine`, `Rule`, `ApplicationMatcher`, `TargetMatcher`, `PortMatcher`, `RuleAction`) with deterministic first-match precedence and protection against false domain matching on shared IPs (#19).
 - Reverse-engineering research suite utilizing REA MCP and GNU objdump to analyze Proxifier PE binaries, WFP callout driver, and XML profiles (#13).
