@@ -314,6 +314,17 @@ impl DomainPattern {
     }
 }
 
+/// Outcome of evaluating a rule or matcher against a connection context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MatchOutcome {
+    /// The matcher definitely matched the connection context.
+    Match,
+    /// The matcher definitely did not match (verified non-membership).
+    NoMatch,
+    /// The matcher cannot determine membership because required hostname information is missing or ambiguous.
+    Indeterminate,
+}
+
 /// Destination target criteria for rule evaluation.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TargetMatcher {
@@ -335,6 +346,46 @@ impl TargetMatcher {
         }
     }
 
+    /// Evaluates this matcher against a [`DestinationIdentity`] with explicit indeterminate awareness.
+    ///
+    /// # Safety and Incomplete-Destination Semantics
+    /// - `Domain`:
+    ///   - If `destination.has_trusted_hostname()`: evaluates pattern against trusted hostname (`Match` or `NoMatch`).
+    ///   - If `destination.is_intentional_ip()`: client explicitly targeted raw IP, yielding verified `NoMatch`.
+    ///   - If `destination.is_missing_hostname()` or `destination.is_ambiguous()`: domain membership cannot be verified,
+    ///     yielding `Indeterminate` (never silently treated as verified non-membership).
+    /// - `Ip`: evaluates network membership against `destination.ip()` (`Match` or `NoMatch`).
+    /// - `Any`: always yields `Match`.
+    pub fn evaluate_target(&self, destination: &DestinationIdentity) -> MatchOutcome {
+        match self {
+            Self::Any => MatchOutcome::Match,
+            Self::Ip(net) => {
+                if let Some(ip) = destination.ip() {
+                    if net.contains(ip) {
+                        MatchOutcome::Match
+                    } else {
+                        MatchOutcome::NoMatch
+                    }
+                } else {
+                    MatchOutcome::NoMatch
+                }
+            }
+            Self::Domain(pattern) => {
+                if let Some(trusted_host) = destination.trusted_hostname() {
+                    if pattern.matches(trusted_host) {
+                        MatchOutcome::Match
+                    } else {
+                        MatchOutcome::NoMatch
+                    }
+                } else if destination.is_intentional_ip() {
+                    MatchOutcome::NoMatch
+                } else {
+                    MatchOutcome::Indeterminate
+                }
+            }
+        }
+    }
+
     /// Evaluates this matcher against a [`DestinationIdentity`].
     ///
     /// # Safety and Hostname Integrity
@@ -342,24 +393,7 @@ impl TargetMatcher {
     /// ([`DestinationIdentity::trusted_hostname`]). They will **never** match against bare IP addresses
     /// or ambiguous/untrusted candidate hostnames, preventing false-positive proxying on shared IPs.
     pub fn matches(&self, destination: &DestinationIdentity) -> bool {
-        match self {
-            Self::Any => true,
-            Self::Domain(pattern) => {
-                if let Some(trusted_host) = destination.trusted_hostname() {
-                    pattern.matches(trusted_host)
-                } else {
-                    // Refuse to guess domain when only IP or untrusted candidate exists
-                    false
-                }
-            }
-            Self::Ip(net) => {
-                if let Some(ip) = destination.ip() {
-                    net.contains(ip)
-                } else {
-                    false
-                }
-            }
-        }
+        self.evaluate_target(destination) == MatchOutcome::Match
     }
 }
 
@@ -583,34 +617,50 @@ impl Rule {
         Ok(())
     }
 
-    /// Evaluates this rule against the given connection context.
-    pub fn matches(&self, ctx: &ConnectionContext<'_>) -> bool {
+    /// Evaluates this rule against the connection context, returning whether the match is definite, negative, or indeterminate.
+    pub fn evaluate_context(&self, ctx: &ConnectionContext<'_>) -> MatchOutcome {
         if !self.enabled {
-            return false;
+            return MatchOutcome::NoMatch;
         }
 
-        // 1. Application check
+        // 1. Application check: if application does not match, the rule does not apply
         let app_match =
             self.applications.is_empty() || self.applications.iter().any(|a| a.matches(ctx));
         if !app_match {
-            return false;
+            return MatchOutcome::NoMatch;
         }
 
-        // 2. Port check
+        // 2. Port check: if port does not match, the rule does not apply
         let port_match =
             self.ports.is_empty() || self.ports.iter().any(|p| p.matches(ctx.destination.port()));
         if !port_match {
-            return false;
+            return MatchOutcome::NoMatch;
         }
 
         // 3. Target destination check
-        let target_match =
-            self.targets.is_empty() || self.targets.iter().any(|t| t.matches(ctx.destination));
-        if !target_match {
-            return false;
+        if self.targets.is_empty() {
+            return MatchOutcome::Match;
         }
 
-        true
+        let mut has_indeterminate = false;
+        for target in &self.targets {
+            match target.evaluate_target(ctx.destination) {
+                MatchOutcome::Match => return MatchOutcome::Match,
+                MatchOutcome::Indeterminate => has_indeterminate = true,
+                MatchOutcome::NoMatch => {}
+            }
+        }
+
+        if has_indeterminate {
+            MatchOutcome::Indeterminate
+        } else {
+            MatchOutcome::NoMatch
+        }
+    }
+
+    /// Evaluates this rule against the given connection context.
+    pub fn matches(&self, ctx: &ConnectionContext<'_>) -> bool {
+        self.evaluate_context(ctx) == MatchOutcome::Match
     }
 }
 
@@ -1011,8 +1061,38 @@ impl RuleEngine {
 
         // 2. Sequential rule evaluation (first matching rule wins)
         for rule in &self.rules {
-            if rule.matches(ctx) {
-                return (rule.action.clone(), rule.name.as_str());
+            match rule.evaluate_context(ctx) {
+                MatchOutcome::Match => {
+                    return (rule.action.clone(), rule.name.as_str());
+                }
+                MatchOutcome::Indeterminate => {
+                    // Domain matching must never silently treat missing hostname information as verified non-membership.
+                    // Under strict policy, an unresolved domain-dependent decision must not silently fall through to later rules.
+                    match self.policy.unknown_destination_policy {
+                        UnknownDestinationPolicy::FailClosed => {
+                            return (
+                                RuleAction::Block,
+                                "Policy:FailClosed(IndeterminateDomainRule)",
+                            );
+                        }
+                        UnknownDestinationPolicy::RouteToProxy(id) => {
+                            return (
+                                RuleAction::Proxy(id),
+                                "Policy:RouteToProxy(IndeterminateDomainRule)",
+                            );
+                        }
+                        UnknownDestinationPolicy::BypassDirect => {
+                            return (
+                                RuleAction::Direct,
+                                "Policy:BypassDirect(IndeterminateDomainRule)",
+                            );
+                        }
+                        UnknownDestinationPolicy::FallbackToDefault => {
+                            // Explicit permissive policy: treat as non-matching and continue to subsequent rules
+                        }
+                    }
+                }
+                MatchOutcome::NoMatch => {}
             }
         }
 
@@ -1637,5 +1717,84 @@ mod tests {
             fb_engine.decide_proxy_failure(999, |_| true),
             Err(ProxyFailureError::UnregisteredProxy(999))
         );
+    }
+
+    #[test]
+    fn test_incomplete_destination_contract_and_ordering_semantics() {
+        let mut engine = RuleEngine::with_policy(RoutingPolicy::enterprise_fail_closed());
+        engine.register_proxy(1, dummy_proxy());
+
+        // Rule 1: High priority proxy rule for internal domain
+        let mut rule1 = Rule::new("Internal Domain Rule", RuleAction::Proxy(1)).unwrap();
+        rule1.targets.push(TargetMatcher::Domain(
+            DomainPattern::parse("*.internal").unwrap(),
+        ));
+        engine.add_rule(rule1).unwrap();
+
+        // Rule 2: Fallback Direct rule
+        let rule2 = Rule::new("Permissive Direct Rule", RuleAction::Direct).unwrap();
+        engine.add_rule(rule2).unwrap();
+
+        let target_ip = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5));
+
+        // 1. Missing hostname under strict policy (intercepted flow without DNS correlation)
+        // Must NOT silently treat missing hostname as non-membership and fall through to Rule 2 (Direct)!
+        let missing_host_dest =
+            DestinationIdentity::from_intercepted_ip_missing_hostname(target_ip, 80).unwrap();
+        let ctx_missing = ConnectionContext::new(None, &missing_host_dest);
+        let (action, rule_name) = engine.evaluate(&ctx_missing);
+        assert_eq!(action, RuleAction::Block);
+        assert_eq!(rule_name, "Policy:FailClosed(IndeterminateDomainRule)");
+
+        // 2. Ambiguous hostname under strict policy
+        let ambiguous_dest = DestinationIdentity::from_ip_with_candidate(
+            target_ip,
+            80,
+            "secret.internal",
+            HostnameProvenance::PassiveDnsObservation,
+        );
+        let ctx_ambiguous = ConnectionContext::new(None, &ambiguous_dest);
+        let (action, rule_name) = engine.evaluate(&ctx_ambiguous);
+        assert_eq!(action, RuleAction::Block);
+        assert_eq!(rule_name, "Policy:FailClosed(AmbiguousDestination)");
+
+        // 3. Intentional IP-only routing: Client explicitly targeted raw IP
+        // Domain rule is verified non-membership; evaluates cleanly to Rule 2 (Direct)
+        let intentional_ip_dest = DestinationIdentity::from_intentional_ip(target_ip, 80).unwrap();
+        let ctx_intentional = ConnectionContext::new(None, &intentional_ip_dest);
+        let (action, rule_name) = engine.evaluate(&ctx_intentional);
+        assert_eq!(action, RuleAction::Direct);
+        assert_eq!(rule_name, "Permissive Direct Rule");
+
+        // 4. Combined IP and Hostname routing
+        let trusted_dest =
+            DestinationIdentity::from_client_declared("corp.internal", 80, Some(target_ip))
+                .unwrap();
+        let ctx_trusted = ConnectionContext::new(None, &trusted_dest);
+        let (action, rule_name) = engine.evaluate(&ctx_trusted);
+        assert_eq!(action, RuleAction::Proxy(1));
+        assert_eq!(rule_name, "Internal Domain Rule");
+
+        // 5. Explicit permissive fallback (e.g. desktop permissive policy)
+        // Under FallbackToDefault, indeterminate domain rule falls through to Rule 2 (Direct)
+        let mut permissive_engine = RuleEngine::with_policy(RoutingPolicy::desktop_permissive());
+        permissive_engine.register_proxy(1, dummy_proxy());
+        let mut p_rule1 = Rule::new("Internal Domain Rule", RuleAction::Proxy(1)).unwrap();
+        p_rule1.targets.push(TargetMatcher::Domain(
+            DomainPattern::parse("*.internal").unwrap(),
+        ));
+        permissive_engine.add_rule(p_rule1).unwrap();
+        let p_rule2 = Rule::new("Permissive Direct Rule", RuleAction::Direct).unwrap();
+        permissive_engine.add_rule(p_rule2).unwrap();
+
+        let (p_action, p_rule_name) = permissive_engine.evaluate(&ctx_missing);
+        assert_eq!(p_action, RuleAction::Direct);
+        assert_eq!(p_rule_name, "Permissive Direct Rule");
+
+        // 6. Default action when no rule matches
+        let empty_engine = RuleEngine::new(RuleAction::Block);
+        let (d_action, d_rule_name) = empty_engine.evaluate(&ctx_intentional);
+        assert_eq!(d_action, RuleAction::Block);
+        assert_eq!(d_rule_name, "Default");
     }
 }
