@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Explicit administrative hostname provenance (`HostnameProvenance::AdminConfigured`) and authorized constructor (`HostnameObservation::new_admin_configured`) (#27).
 - Validated rule configuration (`RuleValidationError`) rejecting empty names, invalid domain patterns, reversed or zero port ranges, invalid CIDR prefixes, and unregistered proxy IDs (#25).
 - Upstream proxy pool registration via `ProxyRegistry` with validation during rule insertion (#25).
 - Routing policies with explicit handling for ambiguous hostnames via `UnknownDestinationPolicy` (`FailClosed`, `BypassDirect`, `FallbackToDefault`, `RouteToProxy`) and upstream proxy failures via `ProxyFailurePolicy` (#25).
@@ -41,4 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documented REA MCP catalog tooling scope in `REA_SETUP_AND_VALIDATION.md` clarifying the absence of `inspect_pe_imports` and recording verified objdump invocations (#17).
 
 ### Security
+- Closed trust escalation loophole in `HostnameObservation::new` where `HostnameProvenance::Manual` could self-assign `ClientDeclared` or `Correlated` confidence, constraining unverified manual observations to `Untrusted` (#27).
+- Documented boundary between routing eligibility and cryptographic server identity authentication (#27).
 - Added secure proxy password fallback via `PROXLYN_PROXY_PASSWORD` environment variable and security warnings when credentials are provided as command-line arguments (#12).
