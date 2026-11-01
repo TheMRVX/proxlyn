@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub issue templates, pull request template, and Dependabot configuration.
 
 ### Changed
+- Clarified WFP `localRedirectContext` ownership transfer to WFP upon flow modification and distinguished terminating callouts from inspection callouts in `ADR-0002` (#21).
+- Clarified KMDF lifecycle management benefits and emergency watchdog status in `ADR-0002` (#21).
 - Corrected WFP API identifiers in `ADR-0002`, `overview.md`, and gap analysis (`remoteAddressAndPort`, `localRedirectTargetPID`, `localRedirectHandle`, removing nonexistent `FWP_ACTION_REDIRECT`, `localRedirectAddress`, `localRedirectPort`) (#19).
 - Reconciled PE import table counts in `PROXIFIER_NATIVE_ANALYSIS.md` to match exact binary extraction counts (26 `fwpkclnt.sys`, 15 `ntoskrnl.exe`, 7 `NDIS.SYS`, 4 `WDFLDR.SYS`, 3 `WppRecorder.sys`) (#19).
 - Documented WDM vs KMDF driver framework selection, driver lifecycle/fail-safe watchdog, and GitHub Check Runs vs legacy status verification in `ADR-0002` and research docs (#19).

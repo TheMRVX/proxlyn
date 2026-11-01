@@ -4,7 +4,7 @@
 Accepted
 
 ## Date
-2026-10-28 (Updated: 2026-10-31)
+2026-10-28 (Updated: 2026-11-01)
 
 ## Context
 Proxlyn requires an application-level network interception mechanism on Windows to transparently route outbound application socket connections according to configured proxy rules.
@@ -12,7 +12,7 @@ Proxlyn requires an application-level network interception mechanism on Windows 
 Investigation of Proxifier confirmed that it utilizes a WHQL-certified Windows Filtering Platform (WFP) kernel callout driver (`ProxifierDrv.sys`) registered under the `BFE` service, hooking `ALE_CONNECT_REDIRECT` layers via `fwpkclnt.sys`.
 
 Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwpstypes.h`) and Winsock specifications establish the technical rules for connection redirection:
-1. **Kernel Callout Requirement:** Transparent connection redirection at `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `FWPM_LAYER_ALE_CONNECT_REDIRECT_V6` strictly requires a **Kernel-Mode Callout Driver**. A user-mode BFE filter can specify an action type of `FWP_ACTION_CALLOUT_TERMINATING` or `FWP_ACTION_CALLOUT_INSPECTION` referencing the callout GUID, but the redirection itself occurs inside the kernel callout's `classifyFn`.
+1. **Kernel Callout Requirement and Filter Action Types:** Transparent connection redirection at `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `FWPM_LAYER_ALE_CONNECT_REDIRECT_V6` strictly requires a **Kernel-Mode Callout Driver**. A user-mode BFE filter must specify an action type of `FWP_ACTION_CALLOUT_TERMINATING` referencing the callout GUID. The redirection itself occurs inside the kernel callout's `classifyFn`. An inspection callout (`FWP_ACTION_CALLOUT_INSPECTION`) cannot perform terminating redirection or permit modified layer data with `FWP_ACTION_PERMIT`.
 2. **Correct WFP Redirection Identifiers:**
    - In `FWPS_CONNECT_REQUEST0`, connection destination modification is performed via the documented member **`remoteAddressAndPort`** (of type `SOCKADDR_STORAGE`), which holds the target IP address and port. Members named `localRedirectAddress` and `localRedirectPort` do not exist.
    - For local redirection, the callout must set **`localRedirectTargetPID`** to the process ID of the local proxy listener service, and provide a valid redirection handle in **`localRedirectHandle`** obtained from `FwpsRedirectHandleCreate0`.
@@ -30,13 +30,13 @@ Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwps
 2. **Framework Selection (KMDF vs. WDM):**
    - Microsoft supports WFP callout drivers written using either the Windows Driver Framework (KMDF) or Windows Driver Model (WDM).
    - WDM offers minimal binary footprint and direct IRP handling, but requires manual object lifecycle tracking and custom synchronization.
-   - KMDF provides structured device/queue lifecycle management (`WDFDEVICE`, `WDFQUEUE`), built-in synchronization, and standardized PnP/Power state handling.
-   - **Decision:** Proxlyn selects **KMDF** as the baseline driver model for `ProxlynDrv.sys` to ensure memory safety, predictable cleanup, and robust concurrency under high network load.
+   - KMDF provides structured device/queue lifecycle management (`WDFDEVICE`, `WDFQUEUE`), built-in synchronization, and standardized PnP/Power state handling. While KMDF drivers remain C/C++ in kernel space and do not guarantee language-level memory safety, KMDF substantially mitigates handle leaks, race conditions, and boilerplate lifecycle bugs compared to bare WDM.
+   - **Decision:** Proxlyn selects **KMDF** as the baseline driver model for `ProxlynDrv.sys`.
 
-3. **Driver Lifecycle, Handle Ownership, and Fail-Safe Behavior:**
+3. **Driver Lifecycle, Context Ownership, and Fail-Safe Behavior:**
    - **Handle Lifetime:** `localRedirectHandle` is allocated once during driver initialization via `FwpsRedirectHandleCreate0` and destroyed during driver unload via `FwpsRedirectHandleDestroy0`.
-   - **Context Ownership:** Memory for `localRedirectContext` is allocated from the non-paged pool (`ExAllocatePoolWithTag`). Ownership is maintained across the flow lifecycle until the socket is terminated or flow context is released.
-   - **Emergency Watchdog / Fail-Safe:** If the user-mode service terminates abnormally or becomes unresponsive, pending redirection requests will stall. The driver implements a watchdog counter and queue threshold: if unserviced requests exceed the limit, the driver enters a fail-safe bypass mode rather than deadlocking the host networking stack.
+   - **Context Ownership:** Memory for `localRedirectContext` is allocated from the non-paged pool (`ExAllocatePoolWithTag`). On supported Windows versions (Windows 8 and later), once `localRedirectContext` is successfully passed to `FwpsApplyModifiedLayerData0`, **ownership of the buffer transfers to WFP**. WFP frees this memory automatically when the redirected flow is deleted. The callout driver must not free the context buffer after applying layer data, as doing so would trigger a double-free bugcheck.
+   - **Emergency Watchdog Architecture Requirement:** If the user-mode service terminates abnormally or becomes unresponsive, pending redirection requests will stall. As an architectural requirement for Milestone 5, the driver design must incorporate a watchdog counter and queue threshold: if unserviced requests exceed the threshold, the driver will enter a fail-safe bypass mode rather than deadlocking the host networking stack.
    - **Startup Sequencing:** Windows Base Filtering Engine (`BFE`) starts first -> `ProxlynDrv.sys` starts (`Dependencies = BFE`) -> `proxlyn-service` starts and verifies driver connectivity via `\\.\ProxlynDrv`.
 
 4. **Multi-Tier Loop Prevention:**
@@ -54,7 +54,7 @@ Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwps
 - Fully compliant with authoritative Microsoft WDK headers (`fwpsk.h`, `fwpstypes.h`) and Winsock specifications.
 - Eliminates inaccurate member names and nonexistent constants.
 - Clear separation of concerns between opaque redirect records (loop prevention) and redirect context (destination recovery).
-- Robust fail-safe watchdog design prevents system deadlocks if user space crashes.
+- Accurate context ownership specification prevents fatal double-free kernel panics during driver implementation.
 - Allows user-mode Rule Engine engineering to proceed without kernel driver dependencies.
 
 ### Negative / Trade-offs
