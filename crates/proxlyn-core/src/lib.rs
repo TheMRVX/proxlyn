@@ -18,7 +18,7 @@ pub use identity::{
     ApplicationIdentity, DestinationIdentity, EndpointResolution, HostnameConfidence,
     HostnameObservation, HostnameProvenance, IdentityError,
 };
-pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig};
+pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig, ProxySecret};
 pub use rule::{
     ApplicationMatcher, ConnectionContext, DomainPattern, IpNetworkMatcher, MatchOutcome,
     PortMatcher, ProxyFailureError, ProxyFailurePolicy, ProxyRegistry, RoutingPolicy, Rule,

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Zero-on-drop `ProxySecret` wrapper with redacted `Debug` output in `proxlyn-core` and zeroized RFC 1929 auth buffers in `Socks5Client` (#16).
+- Interactive no-echo password prompting and `--password-stdin` support in `proxlyn-cli test-proxy` (#16).
 - Incomplete destination semantics with `EndpointResolution` (`IntentionalIp` vs `MissingHostname`) and indeterminate domain rule handling preventing silent Direct leaks (#31).
 - Recursive matcher validation across `PortMatcher`, `IpNetworkMatcher`, `DomainPattern`, and `ApplicationMatcher` closing public construction bypasses (#29).
 - Pure, deterministic proxy failure decision engine (`RuleEngine::decide_proxy_failure` and `ProxyFailureError`) with cycle detection and explicit policy routing (#29).
