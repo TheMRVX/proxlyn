@@ -97,8 +97,8 @@ Reverse-engineering research and Microsoft Windows Filtering Platform (WFP) arch
 
 ```mermaid
 flowchart TD
-    M1["Milestone 1: SOCKS5 Client MVP (Completed)"]
-    M2["Milestone 2: Rule Matching & Priority Engine"]
+    M1["Milestone 1: SOCKS5 Client & Credential Protection (Completed)"]
+    M2["Milestone 2: Rule Matching & Priority Engine (Completed)"]
     M3["Milestone 3: HTTP CONNECT Protocol Client (RFC 7231)"]
     M4["Milestone 4: Local Routing Server & Redirect Context Protocol"]
     M5["Milestone 5: WFP ALE Callout Driver (ProxlynDrv.sys) & Loop Prevention"]
@@ -111,7 +111,9 @@ flowchart TD
     M5 --> M6
 ```
 
-1. **Milestone 2: Rule Matching & Priority Engine:**
+For the atomic, parallelizable task breakdown of Milestones 3–6, see [`docs/engineering/MVP_TASK_PLAN.md`](../engineering/MVP_TASK_PLAN.md).
+
+1. **Milestone 2: Rule Matching & Priority Engine (Completed):**
    - In-memory rule evaluation engine supporting application names, IP/CIDR ranges, domain wildcards, and port ranges.
    - Grounded in `DestinationIdentity` to handle trusted domains, IP targets, and ambiguous hostnames deterministically.
    - Pure Rust, independent of driver dependencies.

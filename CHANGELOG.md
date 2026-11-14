@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Atomic MVP task plan (`docs/engineering/MVP_TASK_PLAN.md`) and multi-agent playbook (`docs/engineering/SUBAGENT_PLAYBOOK.md`) covering Milestones 3–6 (#35).
+- Dedicated documentation maintainer subagent skill (`.agents/skills/proxlyn-doc-maintainer/SKILL.md`) (#35).
+- Graphify knowledge graph integration (`graphify-out/`, `.agents/rules/graphify.md`, `.agents/workflows/graphify.md`) and mandatory post-task graph synchronization policy in `AGENTS.md` (#35).
 - Zero-on-drop `ProxySecret` wrapper with redacted `Debug` output in `proxlyn-core` and zeroized RFC 1929 auth buffers in `Socks5Client` (#16).
 - Interactive no-echo password prompting and `--password-stdin` support in `proxlyn-cli test-proxy` (#16).
 - Incomplete destination semantics with `EndpointResolution` (`IntentionalIp` vs `MissingHostname`) and indeterminate domain rule handling preventing silent Direct leaks (#31).
