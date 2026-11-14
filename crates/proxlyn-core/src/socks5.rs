@@ -3,10 +3,11 @@
 use std::net::SocketAddr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use zeroize::Zeroizing;
 
 use crate::address::TargetAddr;
 use crate::error::ProxyError;
-use crate::protocol::{ProxyAuth, ProxyClient, ProxyConfig};
+use crate::protocol::{ProxyAuth, ProxyClient, ProxyConfig, ProxySecret};
 
 const SOCKS_VERSION: u8 = 0x05;
 const AUTH_METHOD_NO_AUTH: u8 = 0x00;
@@ -101,20 +102,21 @@ impl Socks5Client {
         &self,
         stream: &mut TcpStream,
         username: &str,
-        password: &str,
+        password: &ProxySecret,
     ) -> Result<(), ProxyError> {
-        if username.len() > 255 || password.len() > 255 {
+        let password_str = password.expose_secret();
+        if username.len() > 255 || password_str.len() > 255 {
             return Err(ProxyError::AuthenticationFailed(
                 "Username or password exceeds maximum length of 255 octets".to_string(),
             ));
         }
 
-        let mut req = Vec::with_capacity(3 + username.len() + password.len());
+        let mut req = Zeroizing::new(Vec::with_capacity(3 + username.len() + password_str.len()));
         req.push(USER_PASS_SUBNEGOTIATION_VERSION);
         req.push(username.len() as u8);
         req.extend_from_slice(username.as_bytes());
-        req.push(password.len() as u8);
-        req.extend_from_slice(password.as_bytes());
+        req.push(password_str.len() as u8);
+        req.extend_from_slice(password_str.as_bytes());
 
         stream.write_all(&req).await?;
         stream.flush().await?;
