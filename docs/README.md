@@ -15,6 +15,8 @@ This directory contains the authoritative technical and engineering documentatio
   - [Proxlyn Gap Analysis](research/PROXLYN_GAP_ANALYSIS.md): Architectural delta and corrected development roadmap.
   - [Research Limitations](research/RESEARCH_LIMITATIONS.md): Tooling constraints, resource boundaries, and epistemic classifications.
 - **[Engineering Policies](engineering/)**
+  - [MVP Atomic Task Plan](engineering/MVP_TASK_PLAN.md): Dependency-ordered atomic task breakdown from Milestone 3 through MVP v1.0.
+  - [Subagent & Documentation Playbook](engineering/SUBAGENT_PLAYBOOK.md): Multi-agent orchestration, `doc-maintainer` subagent contract, and skill mappings.
   - [Git Strategy](engineering/GIT_STRATEGY.md): Branching, commits, worktrees, and repository governance.
   - [Development Workflow](engineering/DEVELOPMENT_WORKFLOW.md): Issue-to-merge lifecycle, self-review, and quality standards.
   - [CI/CD Pipeline](engineering/CI_CD.md): GitHub Actions automation, quality gates, and runner configuration.
