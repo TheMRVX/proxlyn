@@ -23,16 +23,27 @@ All work must strictly follow the repository engineering policies:
 - **PR Lifecycle:** Every change merges via Pull Request with required CI checks passing, followed by squash merge.
 - **Continuous Documentation:** Documentation is part of every PR. Never defer documentation to a later date.
 
-## 4. Safety and System Boundaries
+## 4. Knowledge Graph (`graphify`) and Multi-Agent Execution
+
+- **Mandatory Graphify Update on Every Task:** Every time a task modifies code, configuration, or documentation, you MUST update the repository knowledge graph (`graphify-out/`) before committing and opening the Pull Request:
+  1. Run `graphify update .` (or `graphify extract . --code-only --cargo` + `graphify export wiki` when new modules/crates are introduced, followed by regenerating `graphify-out/GRAPH_REPORT.md`).
+  2. Never commit `graphify-out/cache/`, `graphify-out/.graphify_*`, `graphify-out/manifest.json`, or `graphify-out/graph.html` (excluded via `.gitignore`); commit only the portable graph outputs (`graphify-out/graph.json`, `graphify-out/GRAPH_REPORT.md`, and `graphify-out/wiki/`).
+- **Graph-First Codebase Navigation:** Before grepping or reading whole modules, query `graphify-out/graph.json` (`graphify query`, `graphify path`, `graphify explain`, or `graphify-out/wiki/index.md`) to scope affected symbols and architectural boundaries.
+- **Dedicated Documentation Subagent:** Route all post-implementation documentation updates (`CHANGELOG.md`, ADRs, `README.md`, `PROXIFIER_FEATURE_MATRIX.md`, `MVP_TASK_PLAN.md`, and Graphify doc-sync) to the dedicated `doc-maintainer` subagent defined in [`.agents/skills/proxlyn-doc-maintainer/SKILL.md`](.agents/skills/proxlyn-doc-maintainer/SKILL.md) and [`docs/engineering/SUBAGENT_PLAYBOOK.md`](docs/engineering/SUBAGENT_PLAYBOOK.md).
+- **MVP Atomic Task Blueprint:** Follow the wave ordering, strict file ownership, and verification gates in [`docs/engineering/MVP_TASK_PLAN.md`](docs/engineering/MVP_TASK_PLAN.md). Standard workflow skills include `github`, `teamwork`, `swarm`, `git-workflow-and-versioning`, `using-git-worktrees`, `changelog-generator`, `conventional-commit-gen`, `coderabbit-config`, `ci-cd-and-automation`, `context7-mcp`, and `google-antigravity-sdk`.
+
+## 5. Safety and System Boundaries
 
 - Never execute destructive git commands (`git reset --hard`, deleting branches not owned by the agent).
 - Never install kernel drivers, modify system network adapters, or run elevated administrative commands without explicit owner authorization.
 - Never commit secrets, tokens, or private credentials.
 - Never write robotic transcripts, AI prompts, or internal reasoning into commit messages, PR descriptions, or repository markdown files.
 
-## 5. Architectural References
+## 6. Architectural References
 
 - Architecture Overview: [`docs/architecture/overview.md`](docs/architecture/overview.md)
 - Architectural Decision Records: [`docs/architecture/adr/`](docs/architecture/adr/)
 - CI/CD Specifications: [`docs/engineering/CI_CD.md`](docs/engineering/CI_CD.md)
 - Testing Policy: [`docs/engineering/TESTING.md`](docs/engineering/TESTING.md)
+- MVP Task Plan & Subagent Playbook: [`docs/engineering/MVP_TASK_PLAN.md`](docs/engineering/MVP_TASK_PLAN.md), [`docs/engineering/SUBAGENT_PLAYBOOK.md`](docs/engineering/SUBAGENT_PLAYBOOK.md)
+- Knowledge Graph Report: [`graphify-out/GRAPH_REPORT.md`](graphify-out/GRAPH_REPORT.md)
