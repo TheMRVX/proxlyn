@@ -1,9 +1,67 @@
 //! Proxy protocol abstractions and configuration.
 
+use std::fmt;
 use tokio::net::TcpStream;
+use zeroize::Zeroizing;
 
 use crate::address::TargetAddr;
 use crate::error::ProxyError;
+
+/// Zero-on-drop secret string wrapper that redacts its contents in `Debug` output
+/// and omits `Display` to prevent accidental credential exposure in logs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ProxySecret(Zeroizing<String>);
+
+impl ProxySecret {
+    /// Wraps a secret string in a zero-on-drop buffer.
+    pub fn new(secret: impl Into<String>) -> Self {
+        Self(Zeroizing::new(secret.into()))
+    }
+
+    /// Wraps an already zero-on-drop `Zeroizing<String>` buffer.
+    pub fn from_zeroizing(secret: Zeroizing<String>) -> Self {
+        Self(secret)
+    }
+
+    /// Exposes the underlying secret slice for protocol serialization.
+    pub fn expose_secret(&self) -> &str {
+        self.0.as_str()
+    }
+
+    /// Returns the length of the secret in bytes.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Returns `true` if the secret is empty.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl fmt::Debug for ProxySecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ProxySecret([REDACTED])")
+    }
+}
+
+impl From<String> for ProxySecret {
+    fn from(value: String) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<&str> for ProxySecret {
+    fn from(value: &str) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<Zeroizing<String>> for ProxySecret {
+    fn from(value: Zeroizing<String>) -> Self {
+        Self::from_zeroizing(value)
+    }
+}
 
 /// Supported upstream proxy authentication schemes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,8 +72,8 @@ pub enum ProxyAuth {
     UsernamePassword {
         /// Username
         username: String,
-        /// Password
-        password: String,
+        /// Password stored in a zero-on-drop redacted buffer
+        password: ProxySecret,
     },
 }
 
@@ -41,7 +99,7 @@ impl ProxyConfig {
     pub fn with_auth(
         server_addr: TargetAddr,
         username: impl Into<String>,
-        password: impl Into<String>,
+        password: impl Into<ProxySecret>,
     ) -> Self {
         Self {
             server_addr,
@@ -84,8 +142,36 @@ mod tests {
             config.auth,
             ProxyAuth::UsernamePassword {
                 username: "alice".to_string(),
-                password: "secret123".to_string(),
+                password: ProxySecret::new("secret123"),
             }
         );
+    }
+
+    #[test]
+    fn test_proxy_secret_debug_redacted() {
+        let addr = "127.0.0.1:1080".parse::<TargetAddr>().unwrap();
+        let secret = ProxySecret::new("top_secret_pw");
+        let config = ProxyConfig::with_auth(addr, "alice", secret.clone());
+
+        let secret_dbg = format!("{secret:?}");
+        let config_dbg = format!("{config:?}");
+
+        assert_eq!(secret_dbg, "ProxySecret([REDACTED])");
+        assert!(config_dbg.contains("[REDACTED]"));
+        assert!(!config_dbg.contains("top_secret_pw"));
+    }
+
+    #[test]
+    fn test_proxy_secret_conversions_and_len() {
+        let from_str: ProxySecret = "abc".into();
+        let from_string: ProxySecret = String::from("abc").into();
+        let from_zeroizing: ProxySecret = Zeroizing::new(String::from("abc")).into();
+
+        assert_eq!(from_str, from_string);
+        assert_eq!(from_str, from_zeroizing);
+        assert_eq!(from_str.expose_secret(), "abc");
+        assert_eq!(from_str.len(), 3);
+        assert!(!from_str.is_empty());
+        assert!(ProxySecret::new("").is_empty());
     }
 }
