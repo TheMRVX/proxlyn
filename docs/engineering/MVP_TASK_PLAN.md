@@ -69,8 +69,8 @@ flowchart TD
 
 ### Wave 1 — Milestone 3: HTTP CONNECT Client (`RFC 7231`)
 
-#### `TASK-M3-01`: Implement HTTP CONNECT Protocol Client (`HttpConnectClient`)
-- **Status:** `TODO`
+#### `TASK-M3-01` (**Issue [`#37`](https://github.com/TheMRVX/proxlyn/issues/37)**): Implement HTTP CONNECT Protocol Client (`HttpConnectClient`)
+- **Status:** `DONE` (Implemented in Issue [`#37`](https://github.com/TheMRVX/proxlyn/issues/37))
 - **Issue Template:** `feat(http): implement RFC 7231 HTTP CONNECT protocol client`
 - **Labels:** `type:feature`, `area:proxy`, `priority:p0`
 - **Depends On:** None (ready immediately)
