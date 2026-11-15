@@ -1,0 +1,71 @@
+;
+; ProxlynDrv.inf
+;
+; Proxlyn Windows Filtering Platform (WFP) Callout Driver Installation Script
+;
+; CLEAN-ROOM IMPLEMENTATION NOTICE:
+; This driver installation configuration file is a clean-room scaffolding component
+; of the Proxlyn proxy routing system, designed strictly from public Microsoft Windows
+; Driver Kit (WDK) specifications and Windows Filtering Platform (WFP) architectural
+; documentation. It does not contain or reproduce proprietary code, assets, or mechanisms.
+;
+; SAFETY INVARIANT:
+; This INF is provided for compilation scaffolding, static analysis, and isolated VM
+; validation only. It MUST NOT be installed on production or non-test development hosts
+; without explicit authorization. Kernel driver loading requires test-signing mode
+; (bcdedit /set testsigning on) or WHQL attestation signature.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = WFPCALLOUTS
+ClassGuid   = {57465043-616c-6c6f-7574-5f636c617373}
+Provider    = %ManufacturerName%
+CatalogFile = ProxlynDrv.cat
+DriverVer   = 11/14/2026,1.0.0.0
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %DiskName%,,,
+
+[SourceDisksFiles]
+ProxlynDrv.sys = 1,,
+
+[DestinationDirs]
+DefaultDestDir         = 12 ; %SystemRoot%\System32\drivers
+ProxlynDrv.DriverFiles = 12
+
+[DefaultInstall.NTamd64]
+OptionDesc  = %ServiceDescription%
+CopyFiles   = ProxlynDrv.DriverFiles
+
+[DefaultInstall.NTamd64.Services]
+AddService  = %ServiceName%,,ProxlynDrv.Service
+
+[DefaultUninstall.NTamd64]
+LegacyUninstall = 1
+DelFiles        = ProxlynDrv.DriverFiles
+
+[DefaultUninstall.NTamd64.Services]
+DelService      = %ServiceName%,0x00000200 ; SPSVCINST_STOPSERVICE
+
+[ProxlynDrv.DriverFiles]
+ProxlynDrv.sys,,,0x00000040 ; COPYFLG_OVERWRITE_OLDER_ONLY
+
+[ProxlynDrv.Service]
+DisplayName     = %ServiceName%
+Description     = %ServiceDescription%
+ServiceType     = 1 ; SERVICE_KERNEL_DRIVER
+StartType       = 3 ; SERVICE_DEMAND_START
+ErrorControl    = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary   = %12%\ProxlynDrv.sys
+AddReg          = ProxlynDrv.AddRegistry
+Dependencies    = BFE ; Base Filtering Engine must start before callout driver
+
+[ProxlynDrv.AddRegistry]
+
+[Strings]
+ManufacturerName   = "Proxlyn Contributors"
+DiskName           = "Proxlyn Driver Installation Disk"
+ServiceName        = "ProxlynDrv"
+ServiceDescription = "Proxlyn Windows Filtering Platform Redirection Callout Driver"

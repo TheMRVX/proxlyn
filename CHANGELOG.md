@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- KMDF Windows Filtering Platform (WFP) callout driver scaffold (`driver/ProxlynDrv/` with `driver.c`, `driver.h`, `shared_abi.h` 40-byte `PROXLYN_REDIRECT_CONTEXT` ABI, `ProxlynDrv.inf`, `ProxlynDrv.vcxproj`, and `driver/README.md`) (#39).
 - Atomic MVP task plan (`docs/engineering/MVP_TASK_PLAN.md`) and multi-agent playbook (`docs/engineering/SUBAGENT_PLAYBOOK.md`) covering Milestones 3–6 (#35).
 - Dedicated documentation maintainer subagent skill (`.agents/skills/proxlyn-doc-maintainer/SKILL.md`) (#35).
 - Graphify knowledge graph integration (`graphify-out/`, `.agents/rules/graphify.md`, `.agents/workflows/graphify.md`) and mandatory post-task graph synchronization policy in `AGENTS.md` (#35).
