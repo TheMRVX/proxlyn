@@ -176,8 +176,8 @@ flowchart TD
 > [!CAUTION]
 > Per `AGENTS.md` Section 5 and `ADR-0002`, **never** install unsigned kernel drivers or run `bcdedit /set testsigning on` automatically in CI or without explicit owner authorization. Driver CI validates compilation/static checks or runs behind explicit manual/WDK gates.
 
-#### `TASK-M5-01`: Scaffold KMDF WFP Callout Driver (`ProxlynDrv.sys`) & INF Package
-- **Status:** `TODO`
+#### `TASK-M5-01` (**Issue [`#39`](https://github.com/TheMRVX/proxlyn/issues/39)**): Scaffold KMDF WFP Callout Driver (`ProxlynDrv.sys`) & INF Package
+- **Status:** `DONE` (Tracked in GitHub Issue [`#39`](https://github.com/TheMRVX/proxlyn/issues/39))
 - **Issue Template:** `feat(driver): scaffold KMDF WFP callout driver and INF registration`
 - **Labels:** `type:feature`, `area:driver`, `priority:p0`
 - **Depends On:** None (can start in parallel with Waves 1–2)
