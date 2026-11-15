@@ -7,6 +7,7 @@
 
 pub mod address;
 pub mod error;
+pub mod http_connect;
 pub mod identity;
 pub mod protocol;
 pub mod rule;
@@ -14,11 +15,12 @@ pub mod socks5;
 
 pub use address::TargetAddr;
 pub use error::ProxyError;
+pub use http_connect::HttpConnectClient;
 pub use identity::{
     ApplicationIdentity, DestinationIdentity, EndpointResolution, HostnameConfidence,
     HostnameObservation, HostnameProvenance, IdentityError,
 };
-pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig, ProxySecret};
+pub use protocol::{ProxyAuth, ProxyClient, ProxyConfig, ProxyProtocol, ProxySecret};
 pub use rule::{
     ApplicationMatcher, ConnectionContext, DomainPattern, IpNetworkMatcher, MatchOutcome,
     PortMatcher, ProxyFailureError, ProxyFailurePolicy, ProxyRegistry, RoutingPolicy, Rule,
