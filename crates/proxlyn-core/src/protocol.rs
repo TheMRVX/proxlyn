@@ -77,6 +77,24 @@ pub enum ProxyAuth {
     },
 }
 
+/// Upstream proxy protocol type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProxyProtocol {
+    /// SOCKS5 protocol (RFC 1928).
+    Socks5,
+    /// HTTP CONNECT tunneling protocol (RFC 7231).
+    HttpConnect,
+}
+
+impl fmt::Display for ProxyProtocol {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Socks5 => write!(f, "SOCKS5"),
+            Self::HttpConnect => write!(f, "HTTP CONNECT"),
+        }
+    }
+}
+
 /// Upstream proxy server configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProxyConfig {
@@ -173,5 +191,12 @@ mod tests {
         assert_eq!(from_str.len(), 3);
         assert!(!from_str.is_empty());
         assert!(ProxySecret::new("").is_empty());
+    }
+
+    #[test]
+    fn test_proxy_protocol_display_and_equality() {
+        assert_eq!(ProxyProtocol::Socks5.to_string(), "SOCKS5");
+        assert_eq!(ProxyProtocol::HttpConnect.to_string(), "HTTP CONNECT");
+        assert_ne!(ProxyProtocol::Socks5, ProxyProtocol::HttpConnect);
     }
 }
