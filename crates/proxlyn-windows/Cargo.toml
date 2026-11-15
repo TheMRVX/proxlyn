@@ -1,0 +1,18 @@
+[package]
+name = "proxlyn-windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Windows Winsock and WFP connection redirection IOCTL integration for Proxlyn"
+
+[dependencies]
+proxlyn-core = { path = "../proxlyn-core" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_System_Threading",
+] }
+thiserror = "2.0"

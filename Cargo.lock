@@ -283,6 +283,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "proxlyn-windows"
+version = "0.1.0"
+dependencies = [
+ "proxlyn-core",
+ "thiserror",
+ "windows-sys",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
