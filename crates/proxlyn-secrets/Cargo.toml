@@ -1,0 +1,22 @@
+[package]
+name = "proxlyn-secrets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Windows Credential Manager and DPAPI persistent secret store for Proxlyn"
+
+[dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+    "Win32_Security_Cryptography",
+] }
+proxlyn-core = { path = "../proxlyn-core" }
+zeroize = { version = "1.8", features = ["derive"] }
+thiserror = "2.0"
+
+[dev-dependencies]
+uuid = { version = "1.10", features = ["v4"] }
