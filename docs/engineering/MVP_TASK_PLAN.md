@@ -120,8 +120,8 @@ flowchart TD
 
 ### Wave 2 — Milestone 4: User-Mode Local Router & Windows Socket Interception
 
-#### `TASK-M4-01`: Create `proxlyn-windows` Crate for WFP Winsock IOCTLs & Redirect Context ABI
-- **Status:** `TODO`
+#### `TASK-M4-01` (**Issue [`#38`](https://github.com/TheMRVX/proxlyn/issues/38)**): Create `proxlyn-windows` Crate for WFP Winsock IOCTLs & Redirect Context ABI
+- **Status:** `DONE` (Implemented in Issue [`#38`](https://github.com/TheMRVX/proxlyn/issues/38))
 - **Issue Template:** `feat(windows): implement Winsock WFP redirect context and loop-prevention IOCTLs`
 - **Labels:** `type:feature`, `area:windows`, `priority:p0`
 - **Depends On:** None (can start in parallel with Wave 1)
@@ -229,7 +229,7 @@ flowchart TD
 ### Wave 4 — Milestone 6: System Service, Persistent Config & Secret Store
 
 #### `TASK-M6-01` (**Existing Issue [`#33`](https://github.com/TheMRVX/proxlyn/issues/33)**): Implement Windows Credential Manager & DPAPI Secret Store
-- **Status:** `TODO` (Tracked in GitHub Issue `#33`, Milestone `Milestone 6: System Service & Management CLI`)
+- **Status:** `DONE` (Implemented in `crates/proxlyn-secrets/`, Issue [`#33`](https://github.com/TheMRVX/proxlyn/issues/33))
 - **Labels:** `type:security`, `area:windows`, `priority:p1`
 - **Depends On:** None (can start anytime)
 - **Parallelizable With:** Waves 1–3
