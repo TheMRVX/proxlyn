@@ -35,7 +35,12 @@ Proxlyn adheres strictly to [Semantic Versioning 2.0.0](https://semver.org/spec/
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    git push origin vX.Y.Z
    ```
-7. **Artifact Generation:** Build release binaries from the tagged commit, compute SHA-256 checksums, and attach verified artifacts to the GitHub Release.
+7. **Automated Release Workflow (`.github/workflows/release.yml`):** Pushing an annotated `v*` tag triggers the `Release` workflow automatically:
+   - Validates strict SemVer 2.0.0 tag syntax, `origin/main` ancestry, and equality with `[workspace.package].version` in `Cargo.toml`.
+   - Executes all Rust quality gates (`fmt`, `clippy -D warnings`, `test --locked`) and parallel security gates (SHA-256 verified Gitleaks + `cargo-audit`).
+   - Builds `proxlyn-cli.exe` (`x86_64-pc-windows-msvc`), smoke-tests it, packages `proxlyn-<tag>-windows-x64.zip` with legal/documentation files, verifies archive integrity, and computes `SHA256SUMS.txt`.
+   - Publishes the GitHub Release with changelog notes and automatically flags `-alpha`/`-beta`/`-rc` tags as **Pre-release**.
+   - Supports manual `workflow_dispatch` dry-runs (`publish: false` by default) to test packaging without publishing.
 
 ## 4. Signing and Security
 
