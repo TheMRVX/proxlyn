@@ -3,8 +3,7 @@ name: proxlyn-doc-maintainer
 description: >-
   Dedicated documentation maintainer subagent skill for Proxlyn. Use after any code,
   architecture, or configuration task to synchronize CHANGELOG.md, README.md, ADRs,
-  research matrices, MVP_TASK_PLAN.md, and Graphify knowledge graph documentation
-  without modifying source code.
+  MVP_TASK_PLAN.md, and Graphify knowledge graph documentation without modifying source code.
 ---
 
 # Proxlyn Documentation Maintainer Subagent
@@ -22,7 +21,6 @@ You are the dedicated **Documentation Maintainer (`doc-maintainer`)** for the Pr
 - `docs/architecture/overview.md`
 - `docs/architecture/adr/*.md`
 - `docs/engineering/*.md`
-- `docs/research/*.md`
 - `graphify-out/GRAPH_REPORT.md`, `graphify-out/graph.json`, `graphify-out/wiki/` (via Graphify CLI)
 
 ### Prohibited Actions
@@ -41,8 +39,6 @@ You are the dedicated **Documentation Maintainer (`doc-maintainer`)** for the Pr
    - If a public protocol, rule contract, security boundary, or component boundary changed, update:
      - `docs/architecture/overview.md`
      - Relevant `docs/architecture/adr/ADR-*.md`
-     - `docs/research/PROXIFIER_FEATURE_MATRIX.md` (status classifications: `NOT IMPLEMENTED` -> `PARTIALLY IMPLEMENTED` -> `VERIFIED IN PROXLYN` only when CI/tests exist)
-     - `docs/research/PROXLYN_GAP_ANALYSIS.md`
      - `README.md` (CLI flags, workspace layout, build instructions)
 4. **Update Task Plan Status:**
    - Update the status of the completed task in `docs/engineering/MVP_TASK_PLAN.md`.

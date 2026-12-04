@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documented verified complete PE import tables for `ProxifierDrv.sys` and `Proxifier.exe`, Authenticode signature validation, and standardized evidence classifications (#17).
 - Documented REA MCP catalog tooling scope in `REA_SETUP_AND_VALIDATION.md` clarifying the absence of `inspect_pe_imports` and recording verified objdump invocations (#17).
 
+### Removed
+- Removed third-party binary research documents (`docs/research/`) and updated architectural documentation references to rely solely on public RFCs and official Microsoft WDK/WFP specifications in preparation for clean-room public release (#52).
+
 ### Security
 - Hardened `TargetAddr::from_host_and_port`, `TargetAddr::validate`, `HttpConnectClient`, and `Socks5Client` to reject control characters (`\r`, `\n`, `\0`), whitespace, and invalid URI authority delimiters in domain names, preventing HTTP CONNECT CRLF injection and request smuggling (#51).
 - Added GitHub Actions `Security` workflow (`.github/workflows/security.yml`) and `.gitleaks.toml` configuration for automated SHA-256 verified Gitleaks secret scanning (`v8.30.1`, full git history and working tree) and `cargo-audit` RustSec dependency auditing on push, pull requests, and weekly schedules (#48).

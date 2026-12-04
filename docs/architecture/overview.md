@@ -71,7 +71,7 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
   - **Kernel Callout Driver (`ProxlynDrv.sys`):** Hooks `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `_V6` to redirect matching flows to loopback by modifying `remoteAddressAndPort` in `FWPS_CONNECT_REQUEST0`, assigning `localRedirectTargetPID` and `localRedirectHandle`, and attaching original destination metadata to `localRedirectContext`.
   - **User-Mode Proxy Service (`proxlyn-service`):** Recovers original destination context using `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT` and applies the opaque tracking record to outbound sockets using `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` to prevent redirection loops.
 - Programmatically exempts Proxlyn's PID and upstream proxy clients to guarantee recursive loop avoidance.
-- For research evidence and reverse-engineering findings on Windows WFP architecture, refer to [`docs/research/`](../research/).
+- All Windows Filtering Platform integration strictly follows official Microsoft WDK and Winsock specifications documented in [ADR-0002](adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md).
 
 ### Architectural Decision Records
 - [ADR-0001: Native Rust and Win32 Architecture Selection](adr/ADR-0001-native-architecture-selection.md)

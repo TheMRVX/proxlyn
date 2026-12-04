@@ -9,8 +9,6 @@ Accepted
 ## Context
 Proxlyn requires an application-level network interception mechanism on Windows to transparently route outbound application socket connections according to configured proxy rules.
 
-Investigation of Proxifier confirmed that it utilizes a WHQL-certified Windows Filtering Platform (WFP) kernel callout driver (`ProxifierDrv.sys`) registered under the `BFE` service, hooking `ALE_CONNECT_REDIRECT` layers via `fwpkclnt.sys`.
-
 Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwpstypes.h`) and Winsock specifications establish the technical rules for connection redirection:
 1. **Kernel Callout Requirement and Filter Action Types:** Transparent connection redirection at `FWPM_LAYER_ALE_CONNECT_REDIRECT_V4` and `FWPM_LAYER_ALE_CONNECT_REDIRECT_V6` strictly requires a **Kernel-Mode Callout Driver**. A user-mode BFE filter must specify an action type of `FWP_ACTION_CALLOUT_TERMINATING` referencing the callout GUID. The redirection itself occurs inside the kernel callout's `classifyFn`. An inspection callout (`FWP_ACTION_CALLOUT_INSPECTION`) cannot perform terminating redirection or permit modified layer data with `FWP_ACTION_PERMIT`.
 2. **Correct WFP Redirection Identifiers:**

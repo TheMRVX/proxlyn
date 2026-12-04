@@ -131,7 +131,7 @@ flowchart TD
   - Create `crates/proxlyn-windows/Cargo.toml`, `crates/proxlyn-windows/src/lib.rs`, `crates/proxlyn-windows/src/redirect_context.rs`, `crates/proxlyn-windows/src/winsock.rs`
 - **Must Not Touch:** `crates/proxlyn-core/src/*` (`proxlyn-core` stays `#![deny(unsafe_code)]` and OS-agnostic)
 - **Technical Specification:**
-  - Define `#[repr(C)]` ABI-stable `ProxlynRedirectContext` matching `PROXLYN_GAP_ANALYSIS.md` (`ProcessId`, `DestinationPort`, `AddressFamily`, IPv4/IPv6 union) with safe Rust conversion to `DestinationIdentity` + `ApplicationIdentity` (process image path query via `QueryFullProcessImageNameW` with graceful fallback when process exits).
+  - Define `#[repr(C)]` ABI-stable `ProxlynRedirectContext` matching `ADR-0002` (`ProcessId`, `DestinationPort`, `AddressFamily`, IPv4/IPv6 layout) with safe Rust conversion to `DestinationIdentity` + `ApplicationIdentity` (process image path query via `QueryFullProcessImageNameW` with graceful fallback when process exits).
   - Wrap `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`, and `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` using `windows-sys` (`WSAIoctl` on raw socket handle) behind safe abstractions that preserve ownership and drop safety.
   - Isolate all `unsafe` blocks inside `crates/proxlyn-windows` with explicit `// SAFETY:` invariants and unit tests for struct layout/size/alignment and `ProxlynRedirectContext` serialization/deserialization.
 - **Required Skills & Tools:** `context7-mcp` (`windows-sys` / `socket2` / `tokio`), `using-git-worktrees`, `proxlyn-doc-maintainer`, `graphify`.
@@ -186,7 +186,7 @@ flowchart TD
   - Create `driver/ProxlynDrv/ProxlynDrv.vcxproj`, `driver/ProxlynDrv/ProxlynDrv.inf`, `driver/ProxlynDrv/driver.c`, `driver/ProxlynDrv/driver.h`, `driver/ProxlynDrv/shared_abi.h`, `driver/README.md`
 - **Must Not Touch:** `crates/`, `.github/workflows/ci.yml` (unless adding a non-failing conditional/documentation note)
 - **Technical Specification:**
-  - Follow `ADR-0002` and `PROXIFIER_NATIVE_ANALYSIS.md`: KMDF driver (`WdfDriverCreate`, `WdfControlDeviceInitAllocate`), class `WFPCALLOUTS`, `Dependencies = BFE`, `SERVICE_DEMAND_START`, control device symlink `\\.\ProxlynDrv`.
+  - Follow `ADR-0002` and Microsoft WDK WFP callout specifications: KMDF driver (`WdfDriverCreate`, `WdfControlDeviceInitAllocate`), class `WFPCALLOUTS`, `Dependencies = BFE`, `SERVICE_DEMAND_START`, control device symlink `\\.\ProxlynDrv`.
   - Define `PROXLYN_REDIRECT_CONTEXT` in `driver/ProxlynDrv/shared_abi.h` matching `crates/proxlyn-windows/src/redirect_context.rs` byte-for-byte.
 - **Verification:** Local WDK MSBuild compilation check (when WDK is installed) + static header/ABI layout alignment check against `proxlyn-windows`.
 
