@@ -2,77 +2,130 @@
 
 # Proxlyn
 
-**Per-application proxy routing for Windows, written in Rust**
+**Per-application proxy routing for Windows, written in Rust** *(pre-1.0, experimental)*
 
 [![CI](https://github.com/TheMRVX/proxlyn/actions/workflows/ci.yml/badge.svg)](https://github.com/TheMRVX/proxlyn/actions/workflows/ci.yml)
 [![Security](https://github.com/TheMRVX/proxlyn/actions/workflows/security.yml/badge.svg)](https://github.com/TheMRVX/proxlyn/actions/workflows/security.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-C2185B.svg)](#license)
 ![Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4?logo=windows&logoColor=white)
 
-[Features](#features) · [Quick start](#quick-start) · [Build](#build-from-source) · [Documentation](#documentation) · [Releases](https://github.com/TheMRVX/proxlyn/releases)
+[Status](#status) · [Limitations](#limitations) · [Quick start](#quick-start) · [Build](#build-from-source) · [Documentation](#documentation) · [Contributing](#contributing--security) · [Releases](https://github.com/TheMRVX/proxlyn/releases)
 
 </div>
 
 ---
 
-Proxlyn is a native Windows proxy routing project built with Rust and the Windows Filtering Platform (WFP)—no Electron and no virtual TUN adapter.
+Proxlyn aims to send the TCP traffic of selected Windows applications through upstream SOCKS5 / HTTP CONNECT proxies, using the Windows Filtering Platform (WFP) and ordered rules, without a virtual TUN adapter.
 
-> **Pre-1.0 development:** Core protocol clients, rule engine, Windows credential/WFP bindings, and the diagnostic CLI are implemented and tested; system-wide transparent interception and the Windows service are still in progress. See the [roadmap](docs/engineering/MVP_TASK_PLAN.md).
+> [!IMPORTANT]
+> **Proxlyn cannot route any application's traffic yet.** Today it can verify an upstream SOCKS5 proxy and provides the libraries that will power the router. Use it only on systems you own or are authorized to administer.
 
-## Features
+## Status
 
-- **Proxy protocols:** SOCKS5 (`RFC 1928` / `RFC 1929`) and HTTP CONNECT (`RFC 9110` / `RFC 9112`) clients with strict target validation.
-- **Rule engine:** Ordered first-match routing by application, IP/CIDR, domain pattern, and port range.
-- **Credential safety:** No CLI `--password` flag; supports interactive no-echo prompts, `--password-stdin`, Windows Credential Manager, and DPAPI.
-- **Native Windows integration:** Winsock WFP redirect context/IOCTL wrappers and a KMDF callout driver scaffold (`driver/ProxlynDrv/`).
+| Component | State |
+| --- | --- |
+| SOCKS5 client (`RFC 1928` / `RFC 1929`) and `test-proxy` CLI | Working, tested in CI |
+| HTTP CONNECT client (`RFC 9110` / `RFC 9112`) | Library only (`proxlyn-core`); not yet exposed in the CLI |
+| Rule engine (application, IP/CIDR, domain, port; first match wins) | Library API only; no config-file format or loader yet |
+| Credential storage (Credential Manager and DPAPI backends) | Working (library) |
+| WFP redirect context / IOCTL wrappers | Working (library) |
+| Kernel callout driver (`ProxlynDrv.sys`) | Scaffold; does not redirect traffic; no signed build published |
+| Transparent redirection, loopback router, Windows service | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
+
+## Limitations
+
+- **No anonymity or leak-resistance guarantee.** Privacy depends on the upstream proxy, DNS policy, and the interception layer.
+- **TCP only.** UDP is not intercepted, including DNS over UDP and QUIC/HTTP3, so that traffic bypasses the proxy.
+- **Fail-open by design.** If the user-mode service crashes or stops, the driver is designed ([ADR-0002](docs/architecture/adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md)) to bypass rather than block the system network. Traffic that should have been proxied then leaves directly and exposes your real IP. This differs from the rule engine's `FailClosed` policy, which only covers ambiguous destinations and proxy errors.
+- **Domain rules in transparent mode.** The WFP redirect layer sees IP addresses only. Hostname correlation via synthetic DNS IPs (`198.18.0.0/15`) is planned for Milestone 4. Until then, an IP shared by several sites is never matched against a domain rule by mistake (`DestinationIdentity` / `HostnameProvenance`).
+- **Application-path rules are routing policy, not a security boundary.** A hostile local process can evade them, for example by renaming a binary.
+- **Machine-scoped DPAPI.** `DpapiStore` uses `CRYPTPROTECT_LOCAL_MACHINE`, so other users and processes on the same machine may be able to decrypt blobs unless extra entropy or ACLs are applied. Credential Manager entries are scoped to the user. `zeroize` is best-effort and does not cover swap, crash dumps, or copies made by the runtime. See [SECURITY.md](SECURITY.md).
+- **Platform.** Windows 10 (21H2+) or Windows 11, x64 only; ARM64 is not supported. CI runs on GitHub-hosted `windows-latest` (Windows Server), so client editions are not covered by CI. Windows 10 reached end of support on 14 October 2025.
 
 ## Quick start
 
-Download the latest Windows x64 archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/TheMRVX/proxlyn/releases), or run directly with Cargo:
+`test-proxy` currently speaks **SOCKS5 only**. It exits with `0` on success and `1` on failure.
+
+### Option A: release binary
+
+Download the Windows x64 zip and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/TheMRVX/proxlyn/releases). Releases are currently **pre-releases**, so open the full list rather than "latest". Verify the checksum, extract, then run:
 
 ```powershell
-# Verify an anonymous SOCKS5 proxy
-cargo run -p proxlyn-cli -- test-proxy --proxy 127.0.0.1:1080 --target example.com:443
+Get-FileHash .\proxlyn-<version>-windows-x64.zip -Algorithm SHA256   # compare with SHA256SUMS.txt
 
-# Authenticated proxy (interactive no-echo prompt)
-cargo run -p proxlyn-cli -- test-proxy --proxy 127.0.0.1:1080 --target example.com:443 --username alice
-
-# Authenticated proxy from stdin (trims trailing CR/LF)
-$p = Read-Host "Password" -AsSecureString
-[Net.NetworkCredential]::new('', $p).Password |
-  cargo run -p proxlyn-cli -- test-proxy --proxy 127.0.0.1:1080 --target example.com:443 --username alice --password-stdin
+.\proxlyn-cli.exe test-proxy --proxy 127.0.0.1:1080 --target example.com:443
 ```
+
+### Option B: from source
+
+```powershell
+cargo run -p proxlyn-cli -- test-proxy --proxy 127.0.0.1:1080 --target example.com:443
+```
+
+Successful run:
+
+```text
+[SUCCESS] Upstream proxy verification succeeded.
+Handshake latency: <ms> ms
+```
+
+Failures print `[ERROR] Proxy verification failed: <reason>` to stderr.
+
+### Proxy password
+
+Pass `--username <name>` to authenticate. The password is resolved in this order:
+
+| Order | Source | Notes |
+| --- | --- | --- |
+| 1 | `--password-stdin` | For scripts; trailing CR/LF is trimmed. Pipe it from a secret manager, never a literal. |
+| 2 | `PROXLYN_PROXY_PASSWORD` | Last resort. Visible to child processes, and it **takes precedence over the interactive prompt**, so a stale variable silently wins. |
+| 3 | Interactive no-echo prompt | Recommended for humans; used when a TTY is available. |
+| – | None of the above | Exits with an error in non-interactive sessions. |
+
+There is no `--password` flag; passwords on the command line leak into shell history and process listings.
+
+```powershell
+# Example using PowerShell SecretManagement
+Get-Secret -Name proxlyn-proxy -AsPlainText |
+  .\proxlyn-cli.exe test-proxy --proxy 127.0.0.1:1080 --target example.com:443 --username alice --password-stdin
+```
+
+> Windows PowerShell 5.1 pipes text to native programs as ASCII by default, which corrupts non-ASCII passwords. Use PowerShell 7+ or the interactive prompt for those.
 
 ## Build from source
 
-Requires **Windows x64** (ARM64 is not supported) and the Rust MSVC toolchain specified in [`Cargo.toml`](Cargo.toml):
+Requires Windows x64 and Rust **1.85 or newer** (MSRV, set as `rust-version` in [`Cargo.toml`](Cargo.toml); no toolchain is pinned).
 
 ```powershell
 cargo test --workspace --locked
 cargo build --release --workspace --locked
 ```
 
-Building the optional kernel driver scaffold requires Visual Studio 2022 + WDK—see [`driver/README.md`](driver/README.md). Always test kernel driver builds inside an isolated VM and back up BitLocker recovery keys before changing Secure Boot or Test Signing settings.
+> [!WARNING]
+> The kernel driver scaffold (`driver/ProxlynDrv/`) needs Visual Studio 2022 and the WDK; see [`driver/README.md`](driver/README.md). No signed driver has been published, and CI never installs one. Test driver builds only inside an isolated VM. Before changing Secure Boot or Test Signing settings, back up your BitLocker recovery key.
 
 ## Project layout
 
 | Path | Description |
 | --- | --- |
-| [`crates/proxlyn-core/`](crates/proxlyn-core/) | Core protocols, `RuleEngine`, and `ProxySecret` (`#![deny(unsafe_code)]`) |
-| [`crates/proxlyn-cli/`](crates/proxlyn-cli/) | Diagnostic CLI (`proxlyn-cli`) |
-| [`crates/proxlyn-secrets/`](crates/proxlyn-secrets/) | Windows Credential Manager & DPAPI backends |
-| [`crates/proxlyn-windows/`](crates/proxlyn-windows/) | Winsock WFP redirect context & IOCTL wrappers |
-| [`driver/ProxlynDrv/`](driver/ProxlynDrv/) | KMDF WFP callout driver scaffold & shared C ABI |
-| [`docs/`](docs/) | Architecture, ADRs, roadmap, and engineering policies |
+| [`crates/proxlyn-core/`](crates/proxlyn-core/) | SOCKS5 and HTTP CONNECT clients, `RuleEngine`, `ProxySecret` (`#![deny(unsafe_code)]`) |
+| [`crates/proxlyn-cli/`](crates/proxlyn-cli/) | Diagnostic CLI (binary: `proxlyn-cli.exe`) |
+| [`crates/proxlyn-secrets/`](crates/proxlyn-secrets/) | Credential Manager and DPAPI backends |
+| [`crates/proxlyn-windows/`](crates/proxlyn-windows/) | Winsock WFP redirect context and IOCTL wrappers |
+| [`driver/ProxlynDrv/`](driver/ProxlynDrv/) | KMDF WFP callout driver scaffold and shared C header |
+| [`docs/`](docs/) | Architecture, ADRs, roadmap, engineering policies |
 
-## Documentation & security
+## Documentation
 
-- [Documentation index](docs/README.md) · [Architecture overview](docs/architecture/overview.md) · [ADRs](docs/architecture/adr/)
-- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
-- [Security policy & threat boundaries](SECURITY.md) — **do not report vulnerabilities in public issues.**
+- [Documentation index](docs/README.md) · [Architecture overview](docs/architecture/overview.md) · [ADRs](docs/architecture/adr/) · [Roadmap](docs/engineering/MVP_TASK_PLAN.md)
+- [Changelog](CHANGELOG.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
+
+## Contributing & security
+
+Search [existing issues](https://github.com/TheMRVX/proxlyn/issues) first, then read [CONTRIBUTING.md](CONTRIBUTING.md). **Do not report vulnerabilities in public issues**; follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-Dual-licensed under **[MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE)**, at your option.
+Dual-licensed under **[MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE)**, at your option. The driver sources are under the same terms.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
