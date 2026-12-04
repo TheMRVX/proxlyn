@@ -6,7 +6,6 @@
 
 - **MVP Atomic Task Plan (M3-M6)** (3 connections) — `docs/engineering/MVP_TASK_PLAN.md`
 - **AGENTS.md Operating Guidelines** (2 connections) — `AGENTS.md`
-- **Proxlyn Gap Analysis & Roadmap** (2 connections) — `docs/research/PROXLYN_GAP_ANALYSIS.md`
 - **Subagent & Doc-Maintainer Playbook** (2 connections) — `docs/engineering/SUBAGENT_PLAYBOOK.md`
 
 ## Relationships
@@ -18,7 +17,6 @@
 - `AGENTS.md`
 - `docs/engineering/MVP_TASK_PLAN.md`
 - `docs/engineering/SUBAGENT_PLAYBOOK.md`
-- `docs/research/PROXLYN_GAP_ANALYSIS.md`
 
 ## Audit Trail
 

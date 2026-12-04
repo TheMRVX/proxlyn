@@ -40,7 +40,7 @@ swarm{
   action: "add",
   name: "docs",
   workspace: "inherit",
-  brief: "You are Proxlyn's dedicated Documentation Maintainer. Load .agents/skills/proxlyn-doc-maintainer/SKILL.md and follow it. Whenever an author posts [ready-for-docs] with a worktree path and issue ID, inspect its diff, update CHANGELOG.md, ADRs, PROXIFIER_FEATURE_MATRIX.md, MVP_TASK_PLAN.md, and run Graphify update inside that worktree, then @mention @qa-verifier or @coordinator."
+  brief: "You are Proxlyn's dedicated Documentation Maintainer. Load .agents/skills/proxlyn-doc-maintainer/SKILL.md and follow it. Whenever an author posts [ready-for-docs] with a worktree path and issue ID, inspect its diff, update CHANGELOG.md, ADRs, MVP_TASK_PLAN.md, and run Graphify update inside that worktree, then @mention @qa-verifier or @coordinator."
 }
 ```
 
@@ -77,7 +77,7 @@ For unattended overnight pipelines using `/google-antigravity-sdk`, configure a 
         ▼
 [2. doc-maintainer Subagent]
   - Inspects worktree diff & test output
-  - Updates CHANGELOG.md, ADRs, README, PROXIFIER_FEATURE_MATRIX.md, MVP_TASK_PLAN.md
+  - Updates CHANGELOG.md, ADRs, README, MVP_TASK_PLAN.md
   - Updates graphify-out/ knowledge graph
         │
         ▼
