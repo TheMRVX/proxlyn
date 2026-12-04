@@ -1,7 +1,7 @@
-//! RFC 7231 HTTP CONNECT proxy client implementation.
+//! RFC 9110 / RFC 9112 HTTP CONNECT proxy client implementation.
 //!
 //! Provides [`HttpConnectClient`] which tunnels TCP connections through an upstream
-//! HTTP proxy server using the `CONNECT` method as defined in RFC 7231 §4.3.6.
+//! HTTP proxy server using the `CONNECT` method as defined in RFC 9110 §9.3.6.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -76,7 +76,7 @@ pub fn base64_encode(input: &[u8]) -> Zeroizing<String> {
     out
 }
 
-/// Upstream HTTP CONNECT proxy client according to RFC 7231 §4.3.6.
+/// Upstream HTTP CONNECT proxy client according to RFC 9110 §9.3.6.
 #[derive(Debug, Clone)]
 pub struct HttpConnectClient {
     config: ProxyConfig,
@@ -93,7 +93,7 @@ impl HttpConnectClient {
         &self.config
     }
 
-    /// Formats the RFC 7231 `CONNECT` request buffer inside a zero-on-drop memory buffer.
+    /// Formats the RFC 9110 `CONNECT` request buffer inside a zero-on-drop memory buffer.
     ///
     /// Validates `target` before serialization to prevent CRLF injection and HTTP request smuggling.
     pub(crate) fn build_connect_request(
@@ -111,7 +111,7 @@ impl HttpConnectClient {
         request_bytes.extend_from_slice(authority.as_bytes());
         request_bytes.extend_from_slice(b" HTTP/1.1\r\n");
 
-        // Host header: Host: <authority>\r\n (RFC 7230 §5.4)
+        // Host header: Host: <authority>\r\n (RFC 9110 §7.2)
         request_bytes.extend_from_slice(b"Host: ");
         request_bytes.extend_from_slice(authority.as_bytes());
         request_bytes.extend_from_slice(b"\r\n");
@@ -119,12 +119,12 @@ impl HttpConnectClient {
         // Proxy-Connection header: Proxy-Connection: Keep-Alive\r\n
         request_bytes.extend_from_slice(b"Proxy-Connection: Keep-Alive\r\n");
 
-        // User-Agent header: User-Agent: proxlyn/<version>\r\n (RFC 7231 §5.5.3)
+        // User-Agent header: User-Agent: proxlyn/<version>\r\n (RFC 9110 §10.1.5)
         request_bytes.extend_from_slice(b"User-Agent: proxlyn/");
         request_bytes.extend_from_slice(version.as_bytes());
         request_bytes.extend_from_slice(b"\r\n");
 
-        // Proxy-Authorization header if authentication is configured (RFC 7235 §4.4)
+        // Proxy-Authorization header if authentication is configured (RFC 9110 §11.7.2)
         if let ProxyAuth::UsernamePassword { username, password } = &self.config.auth {
             let raw_creds = Zeroizing::new(format!("{}:{}", username, password.expose_secret()));
             let encoded_creds = base64_encode(raw_creds.as_bytes());
@@ -134,7 +134,7 @@ impl HttpConnectClient {
             request_bytes.extend_from_slice(b"\r\n");
         }
 
-        // Empty line CRLF terminating the HTTP request header block (RFC 7230 §3)
+        // Empty line CRLF terminating the HTTP request header block (RFC 9112 §2.1)
         request_bytes.extend_from_slice(b"\r\n");
 
         Ok(request_bytes)
@@ -169,7 +169,7 @@ pub async fn read_response_headers(stream: &mut TcpStream) -> Result<Vec<u8>, Pr
 
 /// Parses the status line from raw HTTP response headers and validates the HTTP response.
 ///
-/// Maps HTTP status codes to [`ProxyError`] variants per RFC 7231 §6:
+/// Maps HTTP status codes to [`ProxyError`] variants per RFC 9110 §15:
 /// - `200..=299` -> `Ok(())`
 /// - `407` -> `Err(ProxyError::AuthenticationFailed(...))`
 /// - `403`, `502`, `503`, `504`, or other 4xx/5xx -> `Err(ProxyError::ConnectionRefused(...))`

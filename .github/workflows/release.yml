@@ -209,13 +209,15 @@ jobs:
           gitleaks git --redact --config .gitleaks.toml .
           gitleaks dir --redact --config .gitleaks.toml .
 
-      - name: Install cargo-audit
+      - name: Install cargo-audit and cargo-deny
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-audit
+          tool: cargo-audit,cargo-deny
 
-      - name: Audit Cargo.lock
-        run: cargo audit
+      - name: Audit Cargo.lock and verify license/source policy
+        run: |
+          cargo audit
+          cargo deny check licenses bans sources
 
   publish:
     name: Publish GitHub Release

@@ -40,12 +40,8 @@ enum Commands {
         #[arg(long)]
         username: Option<String>,
 
-        /// Optional password for SOCKS5 authentication (insecure: prefer interactive prompt or --password-stdin)
-        #[arg(long, conflicts_with = "password_stdin")]
-        password: Option<String>,
-
-        /// Read proxy password from standard input without CLI argument or environment exposure
-        #[arg(long, conflicts_with = "password")]
+        /// Read proxy password from standard input (trims trailing CR/LF)
+        #[arg(long)]
         password_stdin: bool,
 
         /// Connection and handshake timeout in seconds
@@ -69,13 +65,11 @@ async fn main() -> ExitCode {
             proxy,
             target,
             username,
-            password,
             password_stdin,
             timeout_secs,
         } => {
             let effective_password =
-                match resolve_proxy_password(username.as_deref(), password, password_stdin, &proxy)
-                {
+                match resolve_proxy_password(username.as_deref(), password_stdin, &proxy) {
                     Ok(secret) => secret,
                     Err(err) => {
                         eprintln!("[ERROR] {err}");
@@ -104,20 +98,17 @@ async fn main() -> ExitCode {
 /// Resolves the proxy password securely for authenticated proxy sessions.
 ///
 /// Priority when `username` is provided:
-/// 1. Explicit `--password` CLI argument (emits security warning to stderr).
-/// 2. `--password-stdin` standard input line (zeroed on drop; avoids cmdline/env leakage).
-/// 3. `PROXLYN_PROXY_PASSWORD` environment variable.
-/// 4. Interactive terminal prompt without echo (via `rpassword`).
+/// 1. `--password-stdin` standard input line (trims trailing `\r`/`\n`; best-effort zeroed on drop).
+/// 2. `PROXLYN_PROXY_PASSWORD` environment variable.
+/// 3. Interactive terminal prompt without echo (via `rpassword`).
 fn resolve_proxy_password(
     username: Option<&str>,
-    cli_password: Option<String>,
     password_stdin: bool,
     proxy: &str,
 ) -> Result<Option<ProxySecret>, String> {
     let is_tty = std::io::stdin().is_terminal();
     resolve_proxy_password_with(
         username,
-        cli_password,
         password_stdin,
         is_tty,
         |k| std::env::var(k).ok(),
@@ -155,7 +146,6 @@ fn trim_trailing_line_endings(buf: &mut String) {
 
 fn resolve_proxy_password_with<E, S, P>(
     username: Option<&str>,
-    cli_password: Option<String>,
     password_stdin: bool,
     is_tty: bool,
     env_lookup: E,
@@ -168,20 +158,11 @@ where
     P: FnOnce() -> Result<Zeroizing<String>, String>,
 {
     let Some(user) = username else {
-        if cli_password.is_some() || password_stdin {
-            return Err(
-                "Password input (--password or --password-stdin) requires --username".to_string(),
-            );
+        if password_stdin {
+            return Err("Password input (--password-stdin) requires --username".to_string());
         }
         return Ok(None);
     };
-
-    if let Some(pass) = cli_password {
-        eprintln!(
-            "[SECURITY WARNING] Passing proxy passwords via CLI arguments can expose credentials in process lists, audit logs, and shell history. Prefer interactive prompting or --password-stdin instead."
-        );
-        return Ok(Some(ProxySecret::new(pass)));
-    }
 
     if password_stdin {
         let secret = stdin_reader()?;
@@ -276,13 +257,11 @@ mod tests {
             "proxlyn",
             "test-proxy",
             "--proxy",
-            "10.0.0.1:1080",
+            "127.0.0.1:1080",
             "--target",
-            "1.1.1.1:80",
+            "203.0.113.10:80",
             "--username",
             "user",
-            "--password",
-            "pass",
             "--timeout-secs",
             "5",
         ]);
@@ -290,40 +269,38 @@ mod tests {
     }
 
     #[test]
-    fn test_cli_parse_password_stdin_and_conflict() {
+    fn test_cli_parse_password_stdin_and_rejects_password_flag() {
         let ok = Cli::try_parse_from([
             "proxlyn",
             "test-proxy",
             "--proxy",
-            "10.0.0.1:1080",
+            "127.0.0.1:1080",
             "--target",
-            "1.1.1.1:80",
+            "203.0.113.10:80",
             "--username",
             "user",
             "--password-stdin",
         ]);
         assert!(ok.is_ok());
 
-        let conflict = Cli::try_parse_from([
+        let rejected_flag = Cli::try_parse_from([
             "proxlyn",
             "test-proxy",
             "--proxy",
-            "10.0.0.1:1080",
+            "127.0.0.1:1080",
             "--target",
-            "1.1.1.1:80",
+            "203.0.113.10:80",
             "--username",
             "user",
             "--password",
             "pass",
-            "--password-stdin",
         ]);
-        assert!(conflict.is_err());
+        assert!(rejected_flag.is_err());
     }
 
     #[test]
     fn test_resolve_proxy_password_anonymous_without_username() {
         let pass = resolve_proxy_password_with(
-            None,
             None,
             false,
             true,
@@ -336,21 +313,8 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_proxy_password_rejects_password_without_username() {
-        let err_flag = resolve_proxy_password_with(
-            None,
-            Some("secret".to_string()),
-            false,
-            true,
-            |_| None,
-            || unreachable!(),
-            || unreachable!(),
-        )
-        .unwrap_err();
-        assert!(err_flag.contains("--username"));
-
+    fn test_resolve_proxy_password_rejects_stdin_without_username() {
         let err_stdin = resolve_proxy_password_with(
-            None,
             None,
             true,
             false,
@@ -363,25 +327,9 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_proxy_password_cli_precedence() {
-        let pass = resolve_proxy_password_with(
-            Some("alice"),
-            Some("cli_secret".to_string()),
-            false,
-            true,
-            |_| Some("env_secret".to_string()),
-            || unreachable!(),
-            || unreachable!(),
-        )
-        .unwrap();
-        assert_eq!(pass, Some(ProxySecret::new("cli_secret")));
-    }
-
-    #[test]
     fn test_resolve_proxy_password_stdin() {
         let pass = resolve_proxy_password_with(
             Some("alice"),
-            None,
             true,
             false,
             |_| Some("env_secret".to_string()),
@@ -400,7 +348,6 @@ mod tests {
     fn test_resolve_proxy_password_env_fallback() {
         let pass = resolve_proxy_password_with(
             Some("alice"),
-            None,
             false,
             true,
             |k| {
@@ -421,7 +368,6 @@ mod tests {
     fn test_resolve_proxy_password_interactive_prompt() {
         let pass = resolve_proxy_password_with(
             Some("alice"),
-            None,
             false,
             true,
             |_| None,
@@ -436,7 +382,6 @@ mod tests {
     fn test_resolve_proxy_password_non_interactive_error() {
         let err = resolve_proxy_password_with(
             Some("alice"),
-            None,
             false,
             false,
             |_| None,
