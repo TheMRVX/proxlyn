@@ -23,7 +23,18 @@ All work must strictly follow the repository engineering policies:
 - **PR Lifecycle:** Every change merges via Pull Request with required CI checks passing, followed by squash merge.
 - **Continuous Documentation:** Documentation is part of every PR. Never defer documentation to a later date.
 
-## 4. Knowledge Graph (`graphify`) and Multi-Agent Execution
+## 4. Semantic Versioning & Git Tagging Policy (`SemVer 2.0.0`)
+
+All release versions and Git tags MUST strictly follow [Semantic Versioning 2.0.0](https://semver.org/), [`.agents/rules/semver-tagging.md`](.agents/rules/semver-tagging.md), and [`docs/engineering/RELEASE_PROCESS.md`](docs/engineering/RELEASE_PROCESS.md):
+
+- **Annotated Tag Format:** Use annotated tags prefixed with `v` (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`). Lightweight tags are prohibited. `X.Y.Z` MUST match `[workspace.package].version` in `Cargo.toml`.
+- **Increment Rules:**
+  - **Pre-`1.0.0` (`0.y.z`):** Bump `MINOR` (`0.Y.0`) for completed milestones, new crates, or breaking API/ABI changes; bump `PATCH` (`0.y.Z`) for bug fixes, security patches, and non-breaking increments; use `-alpha.N` / `-beta.N` / `-rc.N` for pre-releases.
+  - **Stable (`>=1.0.0`):** Bump `MAJOR` for breaking changes (`feat!:` / `BREAKING CHANGE:`), `MINOR` for backward-compatible features (`feat`), and `PATCH` for backward-compatible fixes/security patches (`fix`, `perf`).
+- **Pre-Tag Gate:** Tag ONLY a merged `main` commit after an atomic `chore(release): prepare vX.Y.Z` PR (bumping `Cargo.toml`/`Cargo.lock`, finalizing `CHANGELOG.md` with release date and compare links, and syncing `graphify-out/`) has passed all `CI` and `Security` checks.
+- **Tag Immutability & Approval:** Never delete, move, or re-tag a pushed version (SemVer §3); ship fixes as a new version instead. Never push a release tag or publish a GitHub Release without explicit owner authorization.
+
+## 5. Knowledge Graph (`graphify`) and Multi-Agent Execution
 
 - **Mandatory Graphify Update on Every Task:** Every time a task modifies code, configuration, or documentation, you MUST update the repository knowledge graph (`graphify-out/`) before committing and opening the Pull Request:
   1. Run `graphify update .` (or `graphify extract . --code-only --cargo` + `graphify export wiki` when new modules/crates are introduced, followed by regenerating `graphify-out/GRAPH_REPORT.md`).
@@ -32,18 +43,19 @@ All work must strictly follow the repository engineering policies:
 - **Dedicated Documentation Subagent:** Route all post-implementation documentation updates (`CHANGELOG.md`, ADRs, `README.md`, `MVP_TASK_PLAN.md`, and Graphify doc-sync) to the dedicated `doc-maintainer` subagent defined in [`.agents/skills/proxlyn-doc-maintainer/SKILL.md`](.agents/skills/proxlyn-doc-maintainer/SKILL.md) and [`docs/engineering/SUBAGENT_PLAYBOOK.md`](docs/engineering/SUBAGENT_PLAYBOOK.md).
 - **MVP Atomic Task Blueprint:** Follow the wave ordering, strict file ownership, and verification gates in [`docs/engineering/MVP_TASK_PLAN.md`](docs/engineering/MVP_TASK_PLAN.md). Standard workflow skills include `github`, `teamwork`, `swarm`, `git-workflow-and-versioning`, `using-git-worktrees`, `changelog-generator`, `conventional-commit-gen`, `coderabbit-config`, `ci-cd-and-automation`, `context7-mcp`, and `google-antigravity-sdk`.
 
-## 5. Safety and System Boundaries
+## 6. Safety and System Boundaries
 
 - Never execute destructive git commands (`git reset --hard`, deleting branches not owned by the agent).
 - Never install kernel drivers, modify system network adapters, or run elevated administrative commands without explicit owner authorization.
 - Never commit secrets, tokens, or private credentials.
 - Never write robotic transcripts, AI prompts, or internal reasoning into commit messages, PR descriptions, or repository markdown files.
 
-## 6. Architectural References
+## 7. Architectural References
 
 - Architecture Overview: [`docs/architecture/overview.md`](docs/architecture/overview.md)
 - Architectural Decision Records: [`docs/architecture/adr/`](docs/architecture/adr/)
 - CI/CD Specifications: [`docs/engineering/CI_CD.md`](docs/engineering/CI_CD.md)
+- Release Process & SemVer Policy: [`docs/engineering/RELEASE_PROCESS.md`](docs/engineering/RELEASE_PROCESS.md), [`.agents/rules/semver-tagging.md`](.agents/rules/semver-tagging.md)
 - Testing Policy: [`docs/engineering/TESTING.md`](docs/engineering/TESTING.md)
 - MVP Task Plan & Subagent Playbook: [`docs/engineering/MVP_TASK_PLAN.md`](docs/engineering/MVP_TASK_PLAN.md), [`docs/engineering/SUBAGENT_PLAYBOOK.md`](docs/engineering/SUBAGENT_PLAYBOOK.md)
 - Knowledge Graph Report: [`graphify-out/GRAPH_REPORT.md`](graphify-out/GRAPH_REPORT.md)
