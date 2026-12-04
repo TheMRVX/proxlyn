@@ -26,18 +26,17 @@ Proxlyn adheres strictly to [Semantic Versioning 2.0.0](https://semver.org/spec/
 1. **Milestone Completion:** Verify all issues targeted for the release are closed and verified on `main`.
 2. **Version Bump & Lockfile Sync:** Update `[workspace.package].version` in root `Cargo.toml` to `X.Y.Z` and verify `Cargo.lock` updates cleanly.
 3. **Changelog Preparation:** Move entries from `## [Unreleased]` in `CHANGELOG.md` into `## [X.Y.Z] - YYYY-MM-DD` (Keep a Changelog 1.1.0 format) and update version comparison links at the bottom of `CHANGELOG.md`.
-4. **Knowledge Graph Sync:** Run `graphify update .` so `graphify-out/` reflects the release state.
-5. **Release PR:** Submit an atomic release PR (`chore(release): prepare vX.Y.Z`) from an isolated worktree and squash-merge to `main` once all `CI` and `Security` checks pass.
-6. **Annotated Tagging:** After the release PR merges to `main` and with owner approval, create and push an annotated (and optionally GPG/SSH-signed) tag on the merged `main` commit:
+4. **Release PR:** Submit an atomic release PR (`chore(release): prepare vX.Y.Z`) from an isolated worktree and squash-merge to `main` once all `CI` and `Security` checks pass.
+5. **Annotated Tagging:** After the release PR merges to `main` and with owner approval, create and push an annotated (and optionally GPG/SSH-signed) tag on the merged `main` commit:
    ```bash
    git checkout main
    git pull --ff-only origin main
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    git push origin vX.Y.Z
    ```
-7. **Automated Release Workflow (`.github/workflows/release.yml`):** Pushing an annotated `v*` tag triggers the `Release` workflow automatically:
+6. **Automated Release Workflow (`.github/workflows/release.yml`):** Pushing an annotated `v*` tag triggers the `Release` workflow automatically:
    - Validates strict SemVer 2.0.0 tag syntax, `origin/main` ancestry, and equality with `[workspace.package].version` in `Cargo.toml`.
-   - Executes all Rust quality gates (`fmt`, `clippy -D warnings`, `test --locked`) and parallel security gates (SHA-256 verified Gitleaks + `cargo-audit`).
+   - Executes all Rust quality gates (`fmt`, `clippy -D warnings`, `test --locked`) and parallel security gates (SHA-256 verified Gitleaks, `cargo-audit`, and `cargo-deny`).
    - Builds `proxlyn-cli.exe` (`x86_64-pc-windows-msvc`), smoke-tests it, packages `proxlyn-<tag>-windows-x64.zip` with legal/documentation files, verifies archive integrity, and computes `SHA256SUMS.txt`.
    - Publishes the GitHub Release with changelog notes and automatically flags `-alpha`/`-beta`/`-rc` tags as **Pre-release**.
    - Supports manual `workflow_dispatch` dry-runs (`publish: false` by default) to test packaging without publishing.

@@ -24,7 +24,6 @@ Proxlyn follows [Semantic Versioning 2.0.0](https://semver.org/) strictly for wo
    - Merge an atomic release PR (`chore(release): prepare vX.Y.Z`) first that updates:
      - `Cargo.toml` (`[workspace.package].version`) and `Cargo.lock`
      - `CHANGELOG.md` (moving items from `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` with compare links at the bottom)
-     - `graphify-out/` (`graphify update .`)
    - Create the annotated tag on the merged `main` commit:
      ```bash
      git tag -a vX.Y.Z -m "Release vX.Y.Z"

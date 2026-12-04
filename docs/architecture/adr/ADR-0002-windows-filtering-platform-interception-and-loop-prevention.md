@@ -31,6 +31,14 @@ Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwps
    - KMDF provides structured device/queue lifecycle management (`WDFDEVICE`, `WDFQUEUE`), built-in synchronization, and standardized PnP/Power state handling. While KMDF drivers remain C/C++ in kernel space and do not guarantee language-level memory safety, KMDF substantially mitigates handle leaks, race conditions, and boilerplate lifecycle bugs compared to bare WDM.
    - **Decision:** Proxlyn selects **KMDF** as the baseline driver model for `ProxlynDrv.sys`.
 
+   **Why a dedicated WFP callout driver instead of WinDivert or virtual TUN/Wintun adapters:**
+   - **Vs. WinDivert:** WinDivert intercepts raw L3/L4 packets rather than socket-level `ALE_CONNECT_REDIRECT` flows, requiring user-space TCP stream reconstruction (or NAT translation) and still bundling a third-party kernel driver (`WinDivert64.sys`) that is frequently flagged by enterprise EDR/antivirus software. WFP `ALE_CONNECT_REDIRECT` redirects TCP connects natively inside the Windows TCP/IP stack with originating PID attribution and zero user-space TCP stack reimplementation.
+   - **Vs. Virtual TUN / Wintun:** TUN adapters capture system-wide IP routes rather than per-application sockets, requiring route-table manipulation and a full user-space TCP/IP stack (`smoltcp`/gVisor netstack). WFP redirection leaves routing tables and physical adapters untouched.
+
+   **Signing, HVCI, and Distribution Requirements:**
+   - Local test builds require Windows Test Signing inside an isolated VM.
+   - Production distribution requires an EV code-signing certificate and submission through the Microsoft Hardware Dev Center (attestation signing or WHQL), along with Hypervisor-Protected Code Integrity (HVCI / Memory Integrity) compliance (`NonPagedPoolNx`, zero RWX sections, Static Driver Verifier / `/analyze` clean).
+
 3. **Driver Lifecycle, Context Ownership, and Fail-Safe Behavior:**
    - **Handle Lifetime:** `localRedirectHandle` is allocated once during driver initialization via `FwpsRedirectHandleCreate0` and destroyed during driver unload via `FwpsRedirectHandleDestroy0`.
    - **Context Ownership:** Memory for `localRedirectContext` is allocated from the non-paged pool (`ExAllocatePoolWithTag`). On supported Windows versions (Windows 8 and later), once `localRedirectContext` is successfully passed to `FwpsApplyModifiedLayerData0`, **ownership of the buffer transfers to WFP**. WFP frees this memory automatically when the redirected flow is deleted. The callout driver must not free the context buffer after applying layer data, as doing so would trigger a double-free bugcheck.
@@ -56,7 +64,7 @@ Authoritative Microsoft Windows Driver Kit (WDK) documentation (`fwpsk.h`, `fwps
 - Allows user-mode Rule Engine engineering to proceed without kernel driver dependencies.
 
 ### Negative / Trade-offs
-- Milestone 5 driver development requires the Windows Driver Kit (WDK) and test-signing mode (`bcdedit /set testsigning on`) on local development machines.
+- Milestone 5 driver development requires the Windows Driver Kit (WDK), isolated VM test-signing (`bcdedit /set testsigning on`), and for production distribution, Microsoft Hardware Dev Center signing (attestation or WHQL) with an EV certificate and HVCI validation.
 - KMDF adds a dependency on `WDFLDR.SYS` (standard on modern Windows).
 
 ### Architectural Boundaries and Remaining Limitations

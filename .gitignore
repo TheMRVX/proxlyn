@@ -31,10 +31,5 @@ $RECYCLE.BIN/
 *.dmp
 *.log
 
-# Graphify transient cache, local session sidecars, and heavy HTML exports
-graphify-out/cache/
-graphify-out/.graphify_*
-graphify-out/manifest.json
-graphify-out/graph.html
-graphify-out/memory/
-graphify-out/reflections/
+# Local knowledge graph outputs (generated locally; never committed)
+graphify-out/

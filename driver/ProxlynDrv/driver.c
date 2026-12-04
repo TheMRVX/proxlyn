@@ -2,10 +2,10 @@
  * @file driver.c
  * @brief Proxlyn KMDF Callout Driver Implementation
  *
- * Clean-Room Implementation adhering strictly to Microsoft WDK KMDF,
- * Windows Filtering Platform (WFP), and ADR-0002 specifications.
+ * Implemented from Microsoft WDK KMDF, Windows Filtering Platform (WFP),
+ * and ADR-0002 specifications.
  *
- * Provides transparent TCP/UDP connection redirection at FWPM_LAYER_ALE_CONNECT_REDIRECT_V4
+ * Scaffold for transparent TCP connection redirection at FWPM_LAYER_ALE_CONNECT_REDIRECT_V4
  * and FWPM_LAYER_ALE_CONNECT_REDIRECT_V6 to Proxlyn's local proxy service.
  *
  * MEMORY SAFETY & INVARIANTS:
