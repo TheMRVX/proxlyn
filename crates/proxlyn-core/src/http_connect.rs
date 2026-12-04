@@ -94,7 +94,13 @@ impl HttpConnectClient {
     }
 
     /// Formats the RFC 7231 `CONNECT` request buffer inside a zero-on-drop memory buffer.
-    pub(crate) fn build_connect_request(&self, target: &TargetAddr) -> Zeroizing<Vec<u8>> {
+    ///
+    /// Validates `target` before serialization to prevent CRLF injection and HTTP request smuggling.
+    pub(crate) fn build_connect_request(
+        &self,
+        target: &TargetAddr,
+    ) -> Result<Zeroizing<Vec<u8>>, ProxyError> {
+        target.validate()?;
         let authority = target.to_string();
         let version = env!("CARGO_PKG_VERSION");
 
@@ -131,7 +137,7 @@ impl HttpConnectClient {
         // Empty line CRLF terminating the HTTP request header block (RFC 7230 §3)
         request_bytes.extend_from_slice(b"\r\n");
 
-        request_bytes
+        Ok(request_bytes)
     }
 }
 
@@ -269,7 +275,7 @@ impl ProxyClient for HttpConnectClient {
     ) -> Result<(), ProxyError> {
         tracing::debug!(%target, "Initiating HTTP CONNECT tunnel handshake");
 
-        let request = self.build_connect_request(target);
+        let request = self.build_connect_request(target)?;
         stream.write_all(&request).await?;
         stream.flush().await?;
 
@@ -326,7 +332,7 @@ mod tests {
         let client = HttpConnectClient::new(ProxyConfig::anonymous(addr.clone()));
 
         let target = "example.com:443".parse::<TargetAddr>().unwrap();
-        let request_bytes = client.build_connect_request(&target);
+        let request_bytes = client.build_connect_request(&target).unwrap();
         let request_str = std::str::from_utf8(&request_bytes).unwrap();
 
         let expected_version = env!("CARGO_PKG_VERSION");
@@ -348,7 +354,7 @@ mod tests {
         ));
 
         let target = "192.168.1.1:80".parse::<TargetAddr>().unwrap();
-        let request_bytes = client.build_connect_request(&target);
+        let request_bytes = client.build_connect_request(&target).unwrap();
         let request_str = std::str::from_utf8(&request_bytes).unwrap();
 
         assert!(request_str.starts_with("CONNECT 192.168.1.1:80 HTTP/1.1\r\n"));
@@ -363,11 +369,25 @@ mod tests {
         let client = HttpConnectClient::new(ProxyConfig::anonymous(addr));
 
         let target = "[::1]:8443".parse::<TargetAddr>().unwrap();
-        let request_bytes = client.build_connect_request(&target);
+        let request_bytes = client.build_connect_request(&target).unwrap();
         let request_str = std::str::from_utf8(&request_bytes).unwrap();
 
         assert!(request_str.starts_with("CONNECT [::1]:8443 HTTP/1.1\r\n"));
         assert!(request_str.contains("Host: [::1]:8443\r\n"));
+    }
+
+    #[test]
+    fn test_build_connect_request_rejects_crlf_injection() {
+        let addr = "127.0.0.1:8080".parse::<TargetAddr>().unwrap();
+        let client = HttpConnectClient::new(ProxyConfig::anonymous(addr));
+
+        let crafted = TargetAddr::Domain(
+            "evil.com:443 HTTP/1.1\r\nProxy-Authorization: Basic evil\r\n\r\nGET / HTTP/1.1"
+                .to_string(),
+            443,
+        );
+        let err = client.build_connect_request(&crafted).unwrap_err();
+        assert!(matches!(err, ProxyError::InvalidAddress(_)));
     }
 
     #[test]

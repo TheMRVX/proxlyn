@@ -32,10 +32,23 @@ impl TargetAddr {
         }
     }
 
+    /// Validates that the target address is well-formed and safe for wire serialization.
+    ///
+    /// For `TargetAddr::Domain`, rejects empty names, names exceeding 255 octets,
+    /// ASCII/Unicode control characters (including `\r`, `\n`, `\0`), whitespace,
+    /// and URI authority delimiters (`@`, `/`, `\`, `?`, `#`, `:`, `[`, `]`) to
+    /// prevent HTTP CONNECT CRLF injection and request smuggling.
+    pub fn validate(&self) -> Result<(), ProxyError> {
+        match self {
+            Self::Ip(_) => Ok(()),
+            Self::Domain(domain, _) => validate_domain_name(domain),
+        }
+    }
+
     /// Constructs a `TargetAddr` from a host string and port.
     ///
     /// If `host` can be parsed as an IP address, `TargetAddr::Ip` is returned;
-    /// otherwise, `TargetAddr::Domain` is returned after validating domain length.
+    /// otherwise, `TargetAddr::Domain` is returned after validating domain syntax and length.
     pub fn from_host_and_port(host: &str, port: u16) -> Result<Self, ProxyError> {
         let trimmed = host.trim();
         if trimmed.is_empty() {
@@ -49,15 +62,39 @@ impl TargetAddr {
             return Ok(Self::Ip(SocketAddr::new(ip, port)));
         }
 
-        // Validate domain length according to RFC 1928 (1 byte length prefix = max 255 chars)
-        if trimmed.len() > 255 {
-            return Err(ProxyError::InvalidAddress(
-                "Domain name exceeds maximum length of 255 octets".to_string(),
-            ));
-        }
-
+        validate_domain_name(trimmed)?;
         Ok(Self::Domain(trimmed.to_string(), port))
     }
+}
+
+/// Validates a domain name for safe use in proxy protocols (SOCKS5 and HTTP CONNECT).
+fn validate_domain_name(domain: &str) -> Result<(), ProxyError> {
+    if domain.is_empty() {
+        return Err(ProxyError::InvalidAddress(
+            "Domain name cannot be empty".to_string(),
+        ));
+    }
+
+    // Validate domain length according to RFC 1928 (1 byte length prefix = max 255 octets)
+    if domain.len() > 255 {
+        return Err(ProxyError::InvalidAddress(
+            "Domain name exceeds maximum length of 255 octets".to_string(),
+        ));
+    }
+
+    for ch in domain.chars() {
+        if ch.is_control()
+            || ch.is_whitespace()
+            || matches!(ch, '@' | '/' | '\\' | '?' | '#' | ':' | '[' | ']')
+        {
+            return Err(ProxyError::InvalidAddress(
+                "Domain name contains forbidden control, whitespace, or authority delimiter characters"
+                    .to_string(),
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 impl FromStr for TargetAddr {
@@ -152,6 +189,42 @@ mod tests {
         assert_eq!(addr.port(), 443);
         assert_eq!(addr.host_str(), "example.com");
         assert_eq!(addr.to_string(), "example.com:443");
+        assert!(addr.validate().is_ok());
+    }
+
+    #[test]
+    fn test_reject_crlf_and_smuggling_characters() {
+        let invalid_hosts = [
+            "evil.com\r\nX-Injected: true",
+            "evil.com\nX-Injected: true",
+            "evil.com HTTP/1.1\r\n\r\nGET /",
+            "evil.com\0.example.com",
+            "evil.com/path",
+            "user@evil.com",
+            "evil.com?query=1",
+            "evil.com#frag",
+            "evil.com:8080",
+            "evil.com\\backslash",
+            "evil .com",
+            "evil\t.com",
+        ];
+
+        for host in invalid_hosts {
+            assert!(
+                matches!(
+                    TargetAddr::from_host_and_port(host, 443),
+                    Err(ProxyError::InvalidAddress(_))
+                ),
+                "Expected InvalidAddress for host: {host:?}"
+            );
+
+            // Defense-in-depth: direct enum construction must also fail validate()
+            let direct = TargetAddr::Domain(host.to_string(), 443);
+            assert!(
+                matches!(direct.validate(), Err(ProxyError::InvalidAddress(_))),
+                "Expected validate() to reject directly constructed host: {host:?}"
+            );
+        }
     }
 
     #[test]
