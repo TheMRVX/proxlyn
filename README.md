@@ -75,3 +75,8 @@ Proxlyn follows a strict GitHub-first engineering workflow:
 - **Automated CI:** PRs require passing lint, format, and test checks prior to squash merge.
 
 Refer to [`docs/engineering/GIT_STRATEGY.md`](docs/engineering/GIT_STRATEGY.md) and [`AGENTS.md`](AGENTS.md) for detailed guidelines.
+
+## Community & License
+
+- **Code of Conduct:** Participation in this project is governed by our [Code of Conduct](CODE_OF_CONDUCT.md).
+- **License:** Dual-licensed under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option.

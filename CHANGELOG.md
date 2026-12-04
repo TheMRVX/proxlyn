@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Dual open-source license files (`LICENSE-MIT`, `LICENSE-APACHE`) matching `Cargo.toml` (`MIT OR Apache-2.0`) and Contributor Covenant v2.1 `CODE_OF_CONDUCT.md` (#50).
 - `proxlyn-secrets` crate implementing persistent Windows Credential Manager (`WinCredStore`) and DPAPI (`DpapiStore`) secret stores returning zero-on-drop `ProxySecret` instances (`#33`).
 - `proxlyn-windows` crate providing ABI-stable `ProxlynRedirectContextRaw` / `ProxlynRedirectContext`, Windows SDK WFP redirect IOCTLs (`SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`, `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS`), `WfpSocketExt`, `resolve_process_path`, and `MockRedirectContextSource` (`#38`).
 - KMDF Windows Filtering Platform (WFP) callout driver scaffold (`driver/ProxlynDrv/` with `driver.c`, `driver.h`, `shared_abi.h` 40-byte `PROXLYN_REDIRECT_CONTEXT` ABI, `ProxlynDrv.inf`, `ProxlynDrv.vcxproj`, and `driver/README.md`) (#39).
