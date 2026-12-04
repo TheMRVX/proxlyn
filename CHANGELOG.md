@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `deny.toml` and `cargo-deny` (`licenses`, `bans`, `sources`) verification in `.github/workflows/security.yml` and `.github/workflows/release.yml` (#60).
+
+### Changed
+- Updated HTTP CONNECT protocol documentation references from obsoleted RFC 7231 to RFC 9110 (§9.3.6) and RFC 9112 (#60).
+
+### Removed
+- Removed the deprecated `--password` CLI flag from `proxlyn-cli test-proxy` in favor of interactive no-echo prompting, `--password-stdin`, and `PROXLYN_PROXY_PASSWORD` (#60).
+
 ## [0.3.0-beta.1] - 2026-12-04
 
 ### Added

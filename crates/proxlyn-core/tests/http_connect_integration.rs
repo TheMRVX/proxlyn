@@ -1,4 +1,4 @@
-//! Deterministic integration tests for RFC 7231 HTTP CONNECT protocol client.
+//! Deterministic integration tests for RFC 9110 / RFC 9112 HTTP CONNECT protocol client.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};

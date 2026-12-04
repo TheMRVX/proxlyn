@@ -82,7 +82,7 @@ pub enum ProxyAuth {
 pub enum ProxyProtocol {
     /// SOCKS5 protocol (RFC 1928).
     Socks5,
-    /// HTTP CONNECT tunneling protocol (RFC 7231).
+    /// HTTP CONNECT tunneling protocol (RFC 9110 §9.3.6 / RFC 9112).
     HttpConnect,
 }
 
