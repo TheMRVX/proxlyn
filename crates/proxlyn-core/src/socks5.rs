@@ -245,6 +245,7 @@ impl ProxyClient for Socks5Client {
         stream: &mut TcpStream,
         target: &TargetAddr,
     ) -> Result<(), ProxyError> {
+        target.validate()?;
         self.negotiate_auth(stream).await?;
 
         let connect_req = Self::build_connect_request(target);
