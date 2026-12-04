@@ -102,8 +102,12 @@ impl DpapiStore {
 
         // Output ciphertext is not plaintext secret, so zero_on_drop = false.
         let _guard = LocalBufferGuard::new(data_out, false);
-        let ciphertext =
-            unsafe { slice::from_raw_parts(data_out.pbData, data_out.cbData as usize) }.to_vec();
+        let ciphertext = if data_out.pbData.is_null() || data_out.cbData == 0 {
+            Vec::new()
+        } else {
+            // SAFETY: `pbData` is non-null and valid for `cbData` bytes as allocated by `CryptProtectData`.
+            unsafe { slice::from_raw_parts(data_out.pbData, data_out.cbData as usize) }.to_vec()
+        };
 
         Ok(ciphertext)
     }
@@ -160,8 +164,12 @@ impl DpapiStore {
 
         // Decrypted plaintext buffer MUST be zeroized on drop before LocalFree!
         let _guard = LocalBufferGuard::new(data_out, true);
-        let plaintext_slice =
-            unsafe { slice::from_raw_parts(data_out.pbData, data_out.cbData as usize) };
+        let plaintext_slice: &[u8] = if data_out.pbData.is_null() || data_out.cbData == 0 {
+            &[]
+        } else {
+            // SAFETY: `pbData` is non-null and valid for `cbData` bytes as allocated by `CryptUnprotectData`.
+            unsafe { slice::from_raw_parts(data_out.pbData, data_out.cbData as usize) }
+        };
 
         let secret_str = std::str::from_utf8(plaintext_slice)
             .map_err(|e| SecretError::InvalidSecret(e.to_string()))?;
