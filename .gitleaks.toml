@@ -1,0 +1,14 @@
+title = "Proxlyn Gitleaks Configuration"
+
+[extend]
+# Inherit the full upstream Gitleaks default rule set.
+useDefault = true
+
+[allowlist]
+description = "Exclude local build artifacts, git internals, isolated worktrees, and gitignored Graphify caches from directory scans"
+paths = [
+  '''^target/''',
+  '''^\.git/''',
+  '''^\.worktrees/''',
+  '''^graphify-out/cache/''',
+]
