@@ -11,7 +11,7 @@ Proxlyn requires a high-performance, low-latency, and memory-efficient networkin
 - Memory safety without garbage collection pauses.
 - First-class asynchronous I/O and low-overhead socket forwarding.
 - Clean separation between core proxy routing logic and Windows operating system APIs.
-- Clean-room architectural design inspired by Proxifier functionality without using proprietary code.
+- Independent architectural design grounded in public network RFCs and Microsoft WDK/WFP specifications.
 - Avoidance of heavyweight UI runtimes (Electron, CEF, WebView2) for background processing.
 
 ## Decision
@@ -40,5 +40,5 @@ Proxlyn requires a high-performance, low-latency, and memory-efficient networkin
 ## Consequences
 - The core engine compiles to lean native binaries without runtime VM overhead.
 - Memory usage is tightly bounded, ensuring stability on resource-constrained hardware.
-- Development machines must have a working Rust toolchain (1.85+).
+- Development machines must have a working Rust MSVC toolchain matching `[workspace.package].rust-version` in `Cargo.toml`.
 - System-level redirection requires careful FFI boundary isolation and strict verification tests.

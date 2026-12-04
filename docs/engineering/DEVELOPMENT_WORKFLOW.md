@@ -65,7 +65,7 @@ This document specifies the step-by-step lifecycle for every authorized implemen
   ```
 - If CI fails: inspect diagnostic logs, reproduce locally, commit fix, and push to the same branch. Never disable warnings or delete tests to bypass checks.
 
-### Step 9: Rigorous Self-Review
+### Step 9: Self-Review
 - Review the complete PR diff.
 - Check correctness, edge cases, error handling, safety boundaries, documentation, and commit messages.
 

@@ -37,10 +37,11 @@ The `Security` workflow runs on `ubuntu-latest` with `permissions: contents: rea
    - Checks out full git history (`actions/checkout@v7` with `fetch-depth: 0`).
    - Downloads the pinned Gitleaks release (`v8.30.1`) and verifies its SHA-256 digest before extraction and execution.
    - Runs `gitleaks git --redact --verbose --config .gitleaks.toml .` across commit history and `gitleaks dir --redact --verbose --config .gitleaks.toml .` across the working tree.
-   - Uses repository-root [`.gitleaks.toml`](../../.gitleaks.toml), which inherits the default Gitleaks ruleset (`useDefault = true`) and allowlists only local build and VCS paths (`target/`, `.git/`, and `.worktrees/`).
-2. **Rust Dependency Audit (`Rust Dependency Audit`):**
-   - Checks out the repository (`actions/checkout@v7`) and installs `cargo-audit` via `taiki-e/install-action@v2`.
+   - Uses repository-root [`.gitleaks.toml`](../../.gitleaks.toml), which inherits the default Gitleaks ruleset (`useDefault = true`) and allowlists local build, VCS, and gitignored directories (`target/`, `.git/`, `.worktrees/`, and `graphify-out/`).
+2. **Rust Dependency & License Audit (`Rust Dependency Audit`):**
+   - Checks out the repository (`actions/checkout@v7`) and installs `cargo-audit` and `cargo-deny` via `taiki-e/install-action@v2`.
    - Runs `cargo audit` to check `Cargo.lock` against the RustSec Advisory Database.
+   - Runs `cargo deny check licenses bans sources` against repository-root [`deny.toml`](../../deny.toml) to enforce permissive OSS license compatibility (`MIT OR Apache-2.0`), disallow wildcard dependencies, and restrict crates to `crates.io`.
 
 ## 5. Automated Release Pipeline (`.github/workflows/release.yml`)
 
@@ -51,7 +52,7 @@ The `Release` workflow automates Windows x64 packaging and GitHub Release public
    - Re-runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked` before building `x86_64-pc-windows-msvc` release binaries.
    - Smoke-tests `proxlyn-cli.exe version`, packages `proxlyn-<tag>-windows-x64.zip` with legal/documentation files, verifies extracted archive contents, and writes `SHA256SUMS.txt`.
 2. **Release Security Gate (`Release Security Gate (Gitleaks & Cargo Audit)`):**
-   - Runs in parallel on `ubuntu-latest` against the exact tagged commit with SHA-256 verified Gitleaks `v8.30.1` and `cargo-audit`.
+   - Runs in parallel on `ubuntu-latest` against the exact tagged commit with SHA-256 verified Gitleaks `v8.30.1`, `cargo-audit`, and `cargo-deny`.
 3. **Publication (`Publish GitHub Release`):**
    - Elevates to `permissions: contents: write` solely for release publication after both build and security gates pass.
    - Extracts version-specific notes from `CHANGELOG.md`, attaches `proxlyn-<tag>-windows-x64.zip` and `SHA256SUMS.txt`, and automatically marks `-alpha`/`-beta`/`-rc` tags as GitHub Pre-releases.

@@ -2,7 +2,7 @@
 
 This document defines the complete, dependency-ordered catalog of atomic tasks required to carry **Proxlyn** from its current baseline (Milestones 1–2 and Issue #16 completed) to **MVP v1.0** (transparent per-application TCP proxy routing on Windows 10/11).
 
-All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-<slug>`), strict file ownership, Conventional Commits, dedicated `doc-maintainer` handoff, Graphify knowledge-graph synchronization, and green GitHub Actions CI prior to squash merge.
+All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-<slug>`), strict file ownership, Conventional Commits, synchronized documentation, and green GitHub Actions `CI` and `Security` checks prior to squash merge.
 
 ---
 
@@ -16,7 +16,7 @@ All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-
 
 ## 2. Execution Waves & Dependency DAG
 
-Tasks within the same wave that have **disjoint file ownership** may run concurrently in parallel subagents (`swarm` or `teamwork`), each in its own `.worktrees/<id>-<slug>` directory.
+Tasks within the same wave that have **disjoint file ownership** may run concurrently in isolated `.worktrees/<id>-<slug>` directories.
 
 ```mermaid
 flowchart TD
@@ -67,11 +67,11 @@ flowchart TD
 
 ## 3. Atomic Task Catalog
 
-### Wave 1 — Milestone 3: HTTP CONNECT Client (`RFC 7231`)
+### Wave 1 — Milestone 3: HTTP CONNECT Client (`RFC 9110` / `RFC 9112`)
 
 #### `TASK-M3-01` (**Issue [`#37`](https://github.com/TheMRVX/proxlyn/issues/37)**): Implement HTTP CONNECT Protocol Client (`HttpConnectClient`)
 - **Status:** `DONE` (Implemented in Issue [`#37`](https://github.com/TheMRVX/proxlyn/issues/37))
-- **Issue Template:** `feat(http): implement RFC 7231 HTTP CONNECT protocol client`
+- **Issue Template:** `feat(http): implement RFC 9110 HTTP CONNECT protocol client`
 - **Labels:** `type:feature`, `area:proxy`, `priority:p0`
 - **Depends On:** None (ready immediately)
 - **Parallelizable With:** `TASK-M4-01`, `TASK-M5-01`, `TASK-M6-01`
@@ -84,11 +84,10 @@ flowchart TD
   - Send `CONNECT <host>:<port> HTTP/1.1\r\nHost: <host>:<port>\r\n` (formatting IPv6 hosts with brackets `[::1]:443`).
   - When `ProxyAuth::UsernamePassword` is configured, encode `Proxy-Authorization: Basic <base64(user:pass)>` inside a `zeroize::Zeroizing` buffer so credentials are zeroed on drop and never logged.
   - Parse HTTP status line and response headers up to `\r\n\r\n` with bounded header size (e.g., max 8 KiB to prevent unbounded memory growth) and map `200` to `Ok(())`, `407` to `ProxyError::AuthenticationFailed`, `403`/`502`/`503` to `ProxyError::ConnectionRefused`, and malformed headers to `ProxyError::ProtocolError`.
-- **Required Skills & Tools:** `context7-mcp` (Tokio `AsyncBufReadExt` / `AsyncWriteExt`), `using-git-worktrees`, `conventional-commit-gen`, `proxlyn-doc-maintainer`, `graphify`.
 - **Verification:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test -p proxlyn-core --locked`.
 
 #### `TASK-M3-02`: Add Deterministic Mock HTTP CONNECT Integration Tests
-- **Status:** `TODO`
+- **Status:** `DONE` (Delivered alongside Issue [`#37`](https://github.com/TheMRVX/proxlyn/issues/37) in `crates/proxlyn-core/tests/http_connect_integration.rs`)
 - **Issue Template:** `test(http): add deterministic mock HTTP CONNECT integration tests`
 - **Labels:** `type:test`, `area:proxy`, `priority:p1`
 - **Depends On:** `TASK-M3-01`
@@ -112,7 +111,7 @@ flowchart TD
 - **Must Not Touch:** `crates/proxlyn-core/`
 - **Technical Specification:**
   - Add `--protocol` CLI flag (`socks5` default, `http` for HTTP CONNECT) using `clap::ValueEnum`.
-  - Reuse existing `resolve_proxy_password` (`--password-stdin`, interactive no-echo prompt, `PROXLYN_PROXY_PASSWORD`, deprecated `--password`) identically for both protocols.
+  - Reuse existing `resolve_proxy_password` (`--password-stdin`, interactive no-echo prompt, `PROXLYN_PROXY_PASSWORD`) identically for both protocols.
   - Add CLI parsing unit tests for `--protocol http` and invalid protocol rejections.
 - **Verification:** `cargo test -p proxlyn-cli --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 
@@ -134,7 +133,6 @@ flowchart TD
   - Define `#[repr(C)]` ABI-stable `ProxlynRedirectContext` matching `ADR-0002` (`ProcessId`, `DestinationPort`, `AddressFamily`, IPv4/IPv6 layout) with safe Rust conversion to `DestinationIdentity` + `ApplicationIdentity` (process image path query via `QueryFullProcessImageNameW` with graceful fallback when process exits).
   - Wrap `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`, and `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS` using `windows-sys` (`WSAIoctl` on raw socket handle) behind safe abstractions that preserve ownership and drop safety.
   - Isolate all `unsafe` blocks inside `crates/proxlyn-windows` with explicit `// SAFETY:` invariants and unit tests for struct layout/size/alignment and `ProxlynRedirectContext` serialization/deserialization.
-- **Required Skills & Tools:** `context7-mcp` (`windows-sys` / `socket2` / `tokio`), `using-git-worktrees`, `proxlyn-doc-maintainer`, `graphify`.
 - **Verification:** `cargo test -p proxlyn-windows --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 
 #### `TASK-M4-02`: Implement Local Loopback Router & Bidirectional Async TCP Relay
@@ -149,8 +147,8 @@ flowchart TD
 - **Must Not Touch:** `crates/proxlyn-cli/`, `driver/`
 - **Technical Specification:**
   - Implement an async `tokio::net::TcpListener` binding `127.0.0.1:<port>` (and `[::1]:<port>`).
-  - Accept redirected sockets, recover original destination & opaque redirect records via `proxlyn-windows` (or trait abstraction `RedirectContextSource` so cross-platform/in-memory mock tests run deterministically without a kernel driver!).
-  - Evaluate `RuleEngine::evaluate` -> handle `RuleAction::Block` (immediate drop/RST), `Direct` (outbound TCP connect tagged with redirect records to prevent WFP loop), `Proxy(id)` (connect to upstream via `Socks5Client` or `HttpConnectClient`, applying redirect records on the outbound proxy socket!), and `ProxyFailurePolicy` via `RuleEngine::decide_proxy_failure`.
+  - Accept redirected sockets, recover original destination & opaque redirect records via `proxlyn-windows` (or trait abstraction `RedirectContextSource` so cross-platform/in-memory mock tests run deterministically without a kernel driver).
+  - Evaluate `RuleEngine::evaluate` -> handle `RuleAction::Block` (immediate drop/RST), `Direct` (outbound TCP connect tagged with redirect records to prevent WFP loop), `Proxy(id)` (connect to upstream via `Socks5Client` or `HttpConnectClient`, applying redirect records on the outbound proxy socket), and `ProxyFailurePolicy` via `RuleEngine::decide_proxy_failure`.
   - Forward bidirectional traffic via `tokio::io::copy_bidirectional` with clean half-close and bounded idle timeouts.
 - **Verification:** In-process mock tests verifying `Direct`, `Block`, `Proxy(SOCKS5)`, `Proxy(HTTP CONNECT)`, and `FailClosed` fallback without needing the kernel driver loaded.
 
@@ -205,7 +203,7 @@ flowchart TD
   - In `classifyFn`:
     1. Check `FwpsQueryConnectionRedirectState0` for `FWPS_CONNECTION_REDIRECTED_BY_SELF` -> permit immediately (`FWP_ACTION_PERMIT`).
     2. Check `FWPS_METADATA_FIELD_PROCESS_ID` against configured `localRedirectTargetPID` -> permit immediately.
-    3. Acquire writable data via `FwpsAcquireWritableLayerDataPointer0`, rewrite `remoteAddressAndPort` to `127.0.0.1:local_proxy_port` or `[::1]:local_proxy_port`, set `localRedirectTargetPID`, set `localRedirectHandle`, allocate non-paged `PROXLYN_REDIRECT_CONTEXT` (`ExAllocatePool2` / `ExAllocatePoolWithTag`) into `localRedirectContext` (transferring ownership to WFP on success per `ADR-0002`!), call `FwpsApplyModifiedLayerData0` (returns `void`), and set `classifyOut->actionType = FWP_ACTION_PERMIT`.
+    3. Acquire writable data via `FwpsAcquireWritableLayerDataPointer0`, rewrite `remoteAddressAndPort` to `127.0.0.1:local_proxy_port` or `[::1]:local_proxy_port`, set `localRedirectTargetPID`, set `localRedirectHandle`, allocate non-paged `PROXLYN_REDIRECT_CONTEXT` (`ExAllocatePool2` / `ExAllocatePoolWithTag`) into `localRedirectContext` (transferring ownership to WFP on success per `ADR-0002`), call `FwpsApplyModifiedLayerData0` (returns `void`), and set `classifyOut->actionType = FWP_ACTION_PERMIT`.
     4. Never double-free `localRedirectContext` after `FwpsApplyModifiedLayerData0` succeeds; free only on error paths before apply.
 - **Verification:** WDK build + Static Driver Verifier / Code Analysis (`/analyze`) + ABI size/offset verification test.
 
@@ -255,7 +253,7 @@ flowchart TD
   - Modify `crates/proxlyn-core/src/lib.rs`, `crates/proxlyn-core/Cargo.toml` (`serde`, `toml`)
 - **Must Not Touch:** `driver/`, `crates/proxlyn-cli/`
 - **Technical Specification:**
-  - Define clean-room TOML schema for proxies (storing `credential_ref` only, rejecting plaintext password fields in files per `ADR-0003`!), ordered rules, `RoutingPolicy`, `UnknownDestinationPolicy`, and `ProxyFailurePolicy`.
+  - Define TOML schema for proxies (storing `credential_ref` only, rejecting plaintext password fields in files per `ADR-0003`), ordered rules, `RoutingPolicy`, `UnknownDestinationPolicy`, and `ProxyFailurePolicy`.
   - Compile parsed config through `RuleEngine::validate_configuration` and `set_rules` / `set_policy` for atomic zero-downtime policy reload.
 - **Verification:** Unit + integration tests covering valid profiles, invalid CIDR/port/dangling-proxy rejections, and rejection of plaintext password keys in config files.
 
@@ -292,7 +290,7 @@ flowchart TD
     - `proxlyn profile validate <path>`
     - `proxlyn cred set|delete|status <proxy-id>` (prompting via no-echo terminal or `--password-stdin`, delegating to `proxlyn-windows` credential store)
     - `proxlyn service status|reload` (over Named Pipe IPC `\\.\pipe\proxlyn`)
-  - Follow `docs/engineering/RELEASE_PROCESS.md` and `changelog-generator` skill: verify all Milestone 3–6 issues closed, finalize `CHANGELOG.md` `[1.0.0]`, bump workspace version, verify CI + CodeRabbit checks (when configured), and tag `v1.0.0` upon owner approval.
+  - Follow `docs/engineering/RELEASE_PROCESS.md`: verify all Milestone 3–6 issues closed, finalize `CHANGELOG.md` `[1.0.0]`, bump workspace version, verify `CI` and `Security` checks, and tag `v1.0.0` upon owner approval.
 - **Verification:** Full workspace `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, release binary build (`cargo build --release --workspace --locked`), and end-to-end VM verification checklist.
 
 ---
@@ -303,6 +301,5 @@ A task in this plan is **not complete** until all of the following gates pass:
 1. Scoped GitHub Issue exists and PR description includes `Closes #<id>`.
 2. Developed in an isolated `.worktrees/<id>-<slug>` worktree branched from `origin/main`.
 3. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked` pass locally and in GitHub Actions.
-4. `doc-maintainer` subagent has updated `CHANGELOG.md`, affected ADRs/research matrices, and this document's task status.
-5. Graphify knowledge graph (`graphify-out/`) has been updated (`graphify update .`) and verified to reflect the new symbols/docs.
-6. CodeRabbit review check (not yet initialized in this repo; run when configured via `coderabbit-config`) and self-review checklist pass prior to squash merge.
+4. `CHANGELOG.md`, affected ADRs, and this document's task status are updated.
+5. `CI` and `Security` checks (Gitleaks, `cargo-audit`, `cargo-deny`) pass prior to squash merge.

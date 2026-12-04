@@ -5,10 +5,10 @@ title = "Proxlyn Gitleaks Configuration"
 useDefault = true
 
 [allowlist]
-description = "Exclude local build artifacts, git internals, isolated worktrees, and gitignored Graphify caches from directory scans"
+description = "Exclude local build artifacts, git internals, isolated worktrees, and gitignored local knowledge-graph outputs from directory scans"
 paths = [
   '''^target/''',
   '''^\.git/''',
   '''^\.worktrees/''',
-  '''^graphify-out/cache/''',
+  '''^graphify-out/''',
 ]

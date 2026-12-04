@@ -11,9 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `deny.toml` and `cargo-deny` (`licenses`, `bans`, `sources`) verification in `.github/workflows/security.yml` and `.github/workflows/release.yml` (#60).
 
 ### Changed
+- Rewrote `README.md` with top-level status table, consolidated limitations/non-goals, safe PowerShell credential examples (`Read-Host -AsSecureString`), `RuleEngine` API snippet, Mermaid architecture diagram, driver signing/HVCI notes, and standard Rust dual-license text (#61).
+- Updated `ADR-0001`, `ADR-0002` (adding WinDivert/Wintun rationale, HVCI, and WHQL/attestation signing path), `ADR-0003`, `driver/README.md` (aligning TCP-only scope), `SECURITY.md`, `CONTRIBUTING.md`, `CI_CD.md`, `RELEASE_PROCESS.md`, and `MVP_TASK_PLAN.md` (#61).
 - Updated HTTP CONNECT protocol documentation references from obsoleted RFC 7231 to RFC 9110 (§9.3.6) and RFC 9112 (#60).
 
 ### Removed
+- Removed generated `graphify-out/` artifacts from Git tracking (now gitignored as local-only), `docs/engineering/SUBAGENT_PLAYBOOK.md`, and legacy `.agents/workflows/graphify.md` (#61).
 - Removed the deprecated `--password` CLI flag from `proxlyn-cli test-proxy` in favor of interactive no-echo prompting, `--password-stdin`, and `PROXLYN_PROXY_PASSWORD` (#60).
 
 ## [0.3.0-beta.1] - 2026-12-04

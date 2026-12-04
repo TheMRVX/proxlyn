@@ -4,7 +4,7 @@
 Accepted
 
 ## Date
-2026-10-28 (Updated 2026-11-14 for persistent storage & memory lifecycle specification)
+2026-10-28 (Updated 2026-12-04: removed `--password` flag and clarified threat boundaries)
 
 ## Context
 During security auditing of the Proxlyn diagnostic command line tool (`proxlyn-cli test-proxy`), an issue was identified regarding credential exposure.
@@ -14,26 +14,25 @@ Passing proxy authentication passwords as command-line arguments (e.g. `--passwo
 2. Any non-elevated process running under the same user session can inspect command-line arguments of active processes via `CreateToolhelp32Snapshot` or WMI (`Win32_Process.CommandLine`).
 3. Shell history files (PowerShell `ConsoleHost_history.txt`) persist plaintext passwords on disk.
 
-In addition, passing secrets via `PROXLYN_PROXY_PASSWORD` avoids command-line and shell-history leakage, but environment variables can be inherited by child processes or captured in process diagnostics.
+In addition, passing secrets via `PROXLYN_PROXY_PASSWORD` avoids command-line and shell-history leakage, but environment variables are readable by same-user processes and can be inherited by child processes or captured in process diagnostics.
 
-Proxifier stores credentials in encrypted XML profile files (`.ppx`) with master password protection. Proxlyn requires an equivalent, clean-room Windows-native mechanism covering CLI input, in-memory secret lifetimes, and persistent daemon configurations.
+Proxlyn requires a Windows-native credential lifecycle covering CLI input, in-memory secret lifetimes, and persistent daemon configurations without storing plaintext or statically keyed passwords on disk.
 
 ## Decision
 
 ### 1. Tiered CLI Credential Input Precedence
-When `--username` is specified in `proxlyn-cli test-proxy`, passwords are resolved in the following precedence order:
-1. **`--password <secret>` (Deprecated):** Retained solely for legacy compatibility; emits a `[SECURITY WARNING]` to `stderr` detailing process-list, audit-log, and shell-history exposure.
-2. **`--password-stdin` (Recommended for Automation):** Reads a single line from standard input without exposing credentials in process command lines, shell histories, or inherited environment blocks.
-3. **`PROXLYN_PROXY_PASSWORD` Environment Variable:** Supported for CI pipelines and container runtimes. Documentation notes that environment variables can propagate to child processes.
-4. **Interactive No-Echo Prompt (Recommended for Human Operators):** When running on an interactive TTY without explicit password flags or environment variables, `proxlyn-cli` prompts on the console with terminal echo disabled (`ENABLE_ECHO_INPUT` disabled on Windows via `rpassword`).
-5. **Fail Closed in Non-Interactive Mode:** If `--username` is supplied on a non-interactive stream with no password source, `proxlyn-cli` fails deterministically rather than silently downgrading to anonymous authentication.
+Command-line `--password` arguments are **not supported** (removed prior to `1.0.0`). When `--username` is specified in `proxlyn-cli test-proxy`, passwords are resolved in the following precedence order:
+1. **`--password-stdin` (Recommended for Automation):** Reads a single line from standard input, trims trailing `\r`/`\n`, and wraps the secret in `Zeroizing<String>` without exposing credentials in process command lines or inherited environment blocks. Scripts should feed stdin from a secure prompt (`Read-Host -AsSecureString`) or secret manager rather than shell literals.
+2. **`PROXLYN_PROXY_PASSWORD` Environment Variable (CI / Containers):** Supported when stdin piping is impractical; documentation notes that environment variables can be read by same-user processes and inherited by child processes.
+3. **Interactive No-Echo Prompt (Recommended for Human Operators):** When running on an interactive TTY without `--password-stdin` or `PROXLYN_PROXY_PASSWORD`, `proxlyn-cli` prompts on the console with terminal echo disabled (`ENABLE_ECHO_INPUT` disabled on Windows via `rpassword`).
+4. **Fail Closed in Non-Interactive Mode:** If `--username` is supplied on a non-interactive stream with no password source, `proxlyn-cli` fails deterministically rather than silently downgrading to anonymous authentication.
 
-Supplying `--password` or `--password-stdin` without `--username` is rejected as an invalid invocation.
+Supplying `--password-stdin` without `--username` is rejected as an invalid invocation.
 
 ### 2. In-Memory Secret Lifecycle (`ProxySecret`)
-- **Zero-on-Drop Buffers:** `proxlyn-core` wraps upstream proxy passwords in `ProxySecret`, backed by `zeroize::Zeroizing<String>`. Dropping a `ProxySecret` overwrites heap memory with volatile writes that cannot be eliminated by compiler dead-store optimization, while keeping `proxlyn-core` `#![deny(unsafe_code)]`.
+- **Best-Effort Zeroization on Drop:** `proxlyn-core` wraps upstream proxy passwords in `ProxySecret`, backed by `zeroize::Zeroizing<String>`. Dropping a `ProxySecret` overwrites heap memory with volatile writes while keeping `proxlyn-core` `#![deny(unsafe_code)]`. This is best-effort: it does not lock pages against paging/swap (`VirtualLock`), stack copies, or crash dumps.
 - **Log & Format Redaction:** `ProxySecret` implements `fmt::Debug` as `ProxySecret([REDACTED])` and intentionally omits `fmt::Display`, preventing accidental leakage via `tracing` events or formatted error strings.
-- **Wire Buffer Zeroization:** Protocol subnegotiation buffers (such as the RFC 1929 username/password frame in `Socks5Client`) are allocated inside `Zeroizing<Vec<u8>>` so serialized credentials are scrubbed immediately after transmission.
+- **Wire Buffer Zeroization:** Protocol authentication buffers (RFC 1929 subnegotiation frames in `Socks5Client` and Basic auth headers in `HttpConnectClient`) are allocated inside `Zeroizing` containers so serialized credentials are scrubbed after transmission.
 
 ### 3. Persistent Credential Storage Architecture (Milestone 6)
 Future persistent configuration files (TOML/JSON) will **never** store plaintext passwords or statically keyed encrypted secrets. Instead, configuration schemas store only a non-secret `credential_ref` (or proxy identifier), while the actual secret is resolved by the Windows integration layer (`proxlyn-service` / `proxlyn-windows`, tracked in [Issue #33](https://github.com/TheMRVX/proxlyn/issues/33)):

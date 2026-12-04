@@ -5,7 +5,7 @@ Thank you for contributing to Proxlyn. This project enforces strict engineering 
 ## Code of Conduct & Operating Standards
 
 1. **GitHub-First Workflow:** Every code change must originate from a GitHub Issue with clear acceptance criteria.
-2. **Worktree Isolation:** Do not work directly on `main`. Create an isolated git worktree for each feature or bug fix branch under `.worktrees/`.
+2. **Isolated Branches:** Do not commit directly to `main`. Fork or branch from `origin/main` (maintainers and automated agents use isolated git worktrees under `.worktrees/`).
 3. **Conventional Commits:** Write structured commit messages following Conventional Commits 1.0.0 (`feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`).
 4. **Scope Discipline:** Keep changes atomic and focused. Do not mix refactors, feature changes, and dependency updates in a single PR.
 5. **Continuous Documentation:** Any architectural or behavioural change must update corresponding documentation and ADRs in the same PR.
@@ -21,9 +21,10 @@ Thank you for contributing to Proxlyn. This project enforces strict engineering 
 3. **Implement and test locally:**
    ```powershell
    cargo fmt --all -- --check
-   cargo clippy --workspace --all-targets -- -D warnings
-   cargo test --workspace
+   cargo clippy --workspace --all-targets --locked -- -D warnings
+   cargo test --workspace --locked
    ```
+   On resource-constrained machines, throttle Cargo parallelism with `$env:CARGO_BUILD_JOBS = "2"`.
 4. **Stage intentionally and commit:**
    ```bash
    git add <specific-files>

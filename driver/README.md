@@ -2,7 +2,7 @@
 
 ## 1. Overview and Architecture
 
-`ProxlynDrv.sys` is a native Kernel-Mode Driver Framework (KMDF 1.x) callout driver for the Windows Filtering Platform (WFP). It provides low-overhead, transparent application-level TCP and UDP connection redirection for the Proxlyn proxy client on Windows 10 and Windows 11 (x64).
+`ProxlynDrv.sys` is a Kernel-Mode Driver Framework (KMDF 1.x) callout driver scaffold for the Windows Filtering Platform (WFP). Its target scope is transparent application-level **TCP** connection redirection on Windows 10 (21H2+) and Windows 11 (x64). UDP, QUIC/HTTP3, and DNS-over-UDP are out of scope for the current scaffold.
 
 ### 1.1. Dual-Component System Model
 
@@ -45,7 +45,7 @@ Proxlyn splits network interception and routing logic into two distinct tiers:
 |    3. Target is Loopback?                                      -> PERMIT    |
 |    4. Allocate 40-byte PROXLYN_REDIRECT_CONTEXT ('NlxP')                        |
 |    5. Rewrite remoteAddressAndPort -> 127.0.0.1:proxy_port                 |
-|    6. FwpsApplyModifiedLayerData0 (Transfers context ownership to WFP!)     |
+|    6. FwpsApplyModifiedLayerData0 (Transfers context ownership to WFP)      |
 |    7. actionType = FWP_ACTION_PERMIT                                        |
 +=============================================================================+
                                       |
@@ -64,16 +64,17 @@ Proxlyn splits network interception and routing logic into two distinct tiers:
 
 ---
 
-## 2. Clean-Room Design Justification
+## 2. Specification Grounding & Distribution Requirements
 
-Proxlyn's kernel driver architecture is a clean-room implementation developed entirely independently from first principles and public specifications:
+The driver scaffold is written from public Microsoft specifications:
+- Official Microsoft Windows Driver Kit (WDK) documentation for `fwpsk.h`, `fwpmk.h`, and `wdf.h`.
+- Microsoft Windows Filtering Platform ALE Connect Redirection architecture documentation.
+- Microsoft Winsock WFP IOCTL definitions in `mstcpip.h` (`SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`, `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS`).
 
-- **No Proprietary Code or Reverse-Engineered Binaries:** The driver source code, header declarations, and configuration directives do not borrow or reproduce proprietary code, decompiled functions, or unreleased structures from Proxifier (`ProxifierDrv.sys`) or any other commercial proxy router.
-- **Authoritative Specifications:** The driver implementation strictly adheres to:
-  - Official Microsoft Windows Driver Kit (WDK) documentation for `fwpsk.h`, `fwpmk.h`, and `wdf.h`.
-  - Microsoft Windows Filtering Platform ALE Redirection architecture guides.
-  - Microsoft Winsock specification for WFP IOCTLs in `mstcpip.h` (`SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, `SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`, `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS`).
-- **Open and Auditable:** All source code and build files are hosted transparently in the repository for peer audit and security verification.
+### Production Signing & HVCI Compatibility
+- **Test builds:** Local development builds use test certificates and require Windows Test Signing inside an isolated VM.
+- **Production distribution:** Requires an EV code-signing certificate and submission through the Microsoft Hardware Dev Center (attestation signing or WHQL).
+- **HVCI / Memory Integrity:** Production builds must avoid executable pool allocations (`NonPagedPoolNx` only), pass `/analyze` and Static Driver Verifier cleanly, and be tested with HVCI enabled.
 
 ---
 
@@ -131,7 +132,7 @@ A foundational architectural requirement of WFP ALE redirection is the memory ow
    ```
 2. **Assignment:** The pointer is assigned to `connectRequest->localRedirectContext` with `connectRequest->localRedirectContextSize = sizeof(PROXLYN_REDIRECT_CONTEXT)`.
 3. **Ownership Transfer:** When `FwpsApplyModifiedLayerData0` is called, **ownership of `pContext` transfers unconditionally to the Windows Filtering Platform subsystem**.
-4. **Driver Invariant (No Double-Free):** The driver **MUST NOT** free `pContext` after `FwpsApplyModifiedLayerData0` succeeds. WFP retains the buffer in memory, serves user-mode queries via `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, and automatically frees the buffer when the TCP/UDP flow is terminated. Freeing this buffer in the driver triggers a fatal kernel bugcheck (`BAD_POOL_CALLER` or `CRITICAL_STRUCTURE_CORRUPTION`).
+4. **Driver Invariant (No Double-Free):** The driver **MUST NOT** free `pContext` after `FwpsApplyModifiedLayerData0` succeeds. WFP retains the buffer in memory, serves user-mode queries via `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, and automatically frees the buffer when the TCP flow is terminated. Freeing this buffer in the driver triggers a fatal kernel bugcheck (`BAD_POOL_CALLER` or `CRITICAL_STRUCTURE_CORRUPTION`).
 5. **Error Paths:** The driver frees `pContext` with `ExFreePoolWithTag` **only** if an error occurs *before* `FwpsApplyModifiedLayerData0` is invoked.
 
 ---
