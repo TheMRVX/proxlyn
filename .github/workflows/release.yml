@@ -1,0 +1,287 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing SemVer tag to build and optionally publish (e.g. v0.3.0-beta.1)"
+        required: false
+        default: ""
+      publish:
+        description: "Publish GitHub Release on manual dispatch (leave unchecked for dry-run)"
+        type: boolean
+        required: true
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    name: Build & Package Release (Windows x64)
+    runs-on: windows-latest
+    outputs:
+      release_tag: ${{ steps.meta.outputs.tag }}
+      release_sha: ${{ steps.meta.outputs.sha }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate SemVer tag, main ancestry, and Cargo version
+        id: meta
+        shell: pwsh
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          SHOULD_PUBLISH: ${{ (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.publish == true) }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $buildSha = (git rev-parse HEAD).Trim()
+          "sha=$buildSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          $cargoToml = Get-Content -Path "Cargo.toml" -Raw
+          $verMatch = [regex]::Match($cargoToml, '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')
+          if (-not $verMatch.Success) {
+            throw "Could not extract [workspace.package].version from Cargo.toml"
+          }
+          $cargoVersion = $verMatch.Groups[1].Value
+
+          $tag = if ($env:INPUT_RELEASE_TAG) { $env:INPUT_RELEASE_TAG.Trim() } elseif ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.Trim() } else { "" }
+
+          if ($env:SHOULD_PUBLISH -eq "true") {
+            if ([string]::IsNullOrWhiteSpace($tag)) {
+              throw "Publishing requires an explicit SemVer tag (vX.Y.Z or vX.Y.Z-prerelease)."
+            }
+            if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+              throw "Invalid SemVer 2.0.0 tag '$tag'. Expected vMAJOR.MINOR.PATCH[-prerelease]."
+            }
+            $expectedTag = "v$cargoVersion"
+            if ($tag -ne $expectedTag) {
+              throw "Release tag '$tag' does not match Cargo.toml workspace version '$expectedTag'."
+            }
+
+            git fetch origin main --depth=200
+            git merge-base --is-ancestor $buildSha origin/main
+            if ($LASTEXITCODE -ne 0) {
+              throw "Tagged commit $buildSha is not an ancestor of origin/main."
+            }
+          } else {
+            if ([string]::IsNullOrWhiteSpace($tag)) {
+              $tag = "v$cargoVersion-dryrun.$env:GITHUB_RUN_NUMBER"
+            }
+          }
+
+          $isPrerelease = if ($tag -match '-') { "true" } else { "false" }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "is_prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Validated release target: tag=$tag sha=$buildSha prerelease=$isPrerelease"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Format Check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test Suite
+        run: cargo test --workspace --locked
+
+      - name: Build Release Binaries (Windows x64)
+        run: cargo build --release --workspace --locked --target x86_64-pc-windows-msvc
+
+      - name: Smoke Test Release CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cli = "target\x86_64-pc-windows-msvc\release\proxlyn-cli.exe"
+          if (-not (Test-Path $cli)) {
+            throw "Expected release binary not found at $cli"
+          }
+          & $cli version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Release binary smoke test failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Package Portable Archive and Checksums
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $stageDir = Join-Path $env:RUNNER_TEMP "proxlyn-release-stage"
+          $assetsDir = "release_assets"
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          New-Item -ItemType Directory -Path $assetsDir -Force | Out-Null
+
+          $cliBin = "target\x86_64-pc-windows-msvc\release\proxlyn-cli.exe"
+          Copy-Item $cliBin -Destination (Join-Path $stageDir "proxlyn-cli.exe") -Force
+          foreach ($doc in @("LICENSE-MIT", "LICENSE-APACHE", "README.md", "SECURITY.md", "CHANGELOG.md")) {
+            if (-not (Test-Path $doc)) {
+              throw "Missing required release file: $doc"
+            }
+            Copy-Item $doc -Destination (Join-Path $stageDir $doc) -Force
+          }
+
+          $zipName = "proxlyn-$($env:RELEASE_TAG)-windows-x64.zip"
+          $zipPath = Join-Path $assetsDir $zipName
+          Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -Force
+
+          # Verify actual archive contents
+          $verifyDir = Join-Path $env:RUNNER_TEMP "proxlyn-release-verify"
+          Expand-Archive -Path $zipPath -DestinationPath $verifyDir -Force
+          foreach ($required in @("proxlyn-cli.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md", "SECURITY.md", "CHANGELOG.md")) {
+            $itemPath = Join-Path $verifyDir $required
+            if (-not (Test-Path $itemPath) -or (Get-Item $itemPath).Length -eq 0) {
+              throw "Release archive verification failed for: $required"
+            }
+          }
+
+          $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          $exeHash = (Get-FileHash -Path $cliBin -Algorithm SHA256).Hash.ToLower()
+          $sumsPath = Join-Path $assetsDir "SHA256SUMS.txt"
+          @(
+            "$zipHash  $zipName"
+            "$exeHash  proxlyn-cli.exe"
+          ) | Out-File -FilePath $sumsPath -Encoding ascii
+
+          Write-Host "Packaged $zipName (SHA256: $zipHash)"
+          Get-Content $sumsPath
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: release_assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  security-gate:
+    name: Release Security Gate (Gitleaks & Cargo Audit)
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install verified Gitleaks binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          URL="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${ARCHIVE}"
+          curl -fsSL -o "${RUNNER_TEMP}/${ARCHIVE}" "${URL}"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${ARCHIVE}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/gitleaks"
+          tar -xzf "${RUNNER_TEMP}/${ARCHIVE}" -C "${RUNNER_TEMP}/gitleaks" gitleaks
+          echo "${RUNNER_TEMP}/gitleaks" >> "${GITHUB_PATH}"
+
+      - name: Scan repository for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gitleaks git --redact --config .gitleaks.toml .
+          gitleaks dir --redact --config .gitleaks.toml .
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Audit Cargo.lock
+        run: cargo audit
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-and-package, security-gate]
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build-and-package.outputs.release_sha }}
+          persist-credentials: false
+
+      - name: Download release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: release_assets
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build-and-package.outputs.release_tag }}
+          IS_PRERELEASE: ${{ needs.build-and-package.outputs.is_prerelease }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+
+          # Extract version-specific section from CHANGELOG.md if present
+          awk -v ver="$VERSION" '
+            BEGIN { found = 0 }
+            $0 ~ "^## \\[" ver "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > "$NOTES_FILE"
+
+          if [[ -s "$NOTES_FILE" ]]; then
+            {
+              echo ""
+              echo "### Verification (SHA-256)"
+              echo '```text'
+              cat release_assets/SHA256SUMS.txt
+              echo '```'
+            } >> "$NOTES_FILE"
+            NOTES_ARGS=(--notes-file "$NOTES_FILE")
+          else
+            NOTES_ARGS=(--generate-notes)
+          fi
+
+          PRERELEASE_ARGS=()
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            PRERELEASE_ARGS=(--prerelease)
+          fi
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release_assets/* --clobber --repo "$REPO"
+            gh release edit "$TAG" "${NOTES_ARGS[@]}" "${PRERELEASE_ARGS[@]}" --repo "$REPO"
+          else
+            gh release create "$TAG" release_assets/* \
+              --repo "$REPO" \
+              --title "Proxlyn $TAG" \
+              "${NOTES_ARGS[@]}" \
+              "${PRERELEASE_ARGS[@]}"
+          fi

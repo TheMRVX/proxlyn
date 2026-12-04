@@ -9,8 +9,9 @@ Proxlyn uses GitHub Actions as its primary continuous integration and verificati
 Workflows trigger on:
 - `pull_request` targeting `main` (`CI` and `Security`).
 - `push` to `main` (`CI` and `Security`).
+- `push` of annotated SemVer tags matching `v*` (`Release`).
 - Weekly `schedule` (`0 6 * * 1`, Mondays at 06:00 UTC) for the `Security` workflow to catch newly published RustSec advisories.
-- `workflow_dispatch` for manual verification (`CI` and `Security`).
+- `workflow_dispatch` for manual verification (`CI`, `Security`, and dry-run/publish `Release`).
 
 ## 3. Quality Gate Pipeline (`.github/workflows/ci.yml`)
 
@@ -41,7 +42,21 @@ The `Security` workflow runs on `ubuntu-latest` with `permissions: contents: rea
    - Checks out the repository (`actions/checkout@v7`) and installs `cargo-audit` via `taiki-e/install-action@v2`.
    - Runs `cargo audit` to check `Cargo.lock` against the RustSec Advisory Database.
 
-## 5. Runner & Security Policies
+## 5. Automated Release Pipeline (`.github/workflows/release.yml`)
+
+The `Release` workflow automates Windows x64 packaging and GitHub Release publication on `v*` tag pushes (and supports manual dry-runs via `workflow_dispatch`):
+
+1. **Tag & Version Verification (`Build & Package Release (Windows x64)`):**
+   - Validates strict SemVer 2.0.0 tag syntax (`vMAJOR.MINOR.PATCH[-prerelease]`), verifies the tagged commit is an ancestor of `origin/main`, and enforces exact equality with `[workspace.package].version` in `Cargo.toml`.
+   - Re-runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked` before building `x86_64-pc-windows-msvc` release binaries.
+   - Smoke-tests `proxlyn-cli.exe version`, packages `proxlyn-<tag>-windows-x64.zip` with legal/documentation files, verifies extracted archive contents, and writes `SHA256SUMS.txt`.
+2. **Release Security Gate (`Release Security Gate (Gitleaks & Cargo Audit)`):**
+   - Runs in parallel on `ubuntu-latest` against the exact tagged commit with SHA-256 verified Gitleaks `v8.30.1` and `cargo-audit`.
+3. **Publication (`Publish GitHub Release`):**
+   - Elevates to `permissions: contents: write` solely for release publication after both build and security gates pass.
+   - Extracts version-specific notes from `CHANGELOG.md`, attaches `proxlyn-<tag>-windows-x64.zip` and `SHA256SUMS.txt`, and automatically marks `-alpha`/`-beta`/`-rc` tags as GitHub Pre-releases.
+
+## 6. Runner & Security Policies
 
 - **Runner Environments:** Windows-hosted runners (`windows-latest`) for native Windows build, lint, and test verification (`.github/workflows/ci.yml`), and Linux-hosted runners (`ubuntu-latest`) for secret scanning and dependency auditing (`.github/workflows/security.yml`).
 - **Minimum Permissions:** Set `permissions: contents: read` globally, elevating only when necessary (e.g., for PR status checks).
@@ -49,7 +64,7 @@ The `Security` workflow runs on `ubuntu-latest` with `permissions: contents: rea
 - **No Unsafe Execution:** No execution of untrusted code in elevated contexts (`pull_request_target`). No automated kernel driver installation in standard PR CI.
 - **Dependency Caching:** Use `swatinem/rust-cache` to accelerate build times and minimize CPU consumption.
 
-## 6. Branch Protection Requirements
+## 7. Branch Protection Requirements
 
 The `main` branch ruleset requires:
 - Pull request before merging.

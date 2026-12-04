@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-cli"
-version = "0.1.0"
+version = "0.3.0-beta.1"
 dependencies = [
  "clap",
  "proxlyn-core",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-core"
-version = "0.1.0"
+version = "0.3.0-beta.1"
 dependencies = [
  "thiserror",
  "tokio",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-secrets"
-version = "0.1.0"
+version = "0.3.0-beta.1"
 dependencies = [
  "proxlyn-core",
  "thiserror",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-windows"
-version = "0.1.0"
+version = "0.3.0-beta.1"
 dependencies = [
  "proxlyn-core",
  "thiserror",
