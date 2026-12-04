@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 description = "Windows Winsock and WFP connection redirection IOCTL integration for Proxlyn"
 
 [dependencies]
