@@ -1,6 +1,7 @@
 //! Windows Credential Manager persistent secret storage.
 
 use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::slice;
 
 use proxlyn_core::ProxySecret;
@@ -14,24 +15,34 @@ use zeroize::Zeroize;
 use crate::error::SecretError;
 
 /// RAII cleanup guard that zeroizes and frees a Win32 `CREDENTIALW` buffer on drop.
-struct CredGuard(*mut CREDENTIALW);
+struct CredGuard(NonNull<CREDENTIALW>);
+
+impl CredGuard {
+    fn new(ptr: *mut CREDENTIALW) -> Option<Self> {
+        NonNull::new(ptr).map(Self)
+    }
+
+    fn as_ref(&self) -> &CREDENTIALW {
+        // SAFETY: `self.0` is a valid, non-null pointer allocated by `CredReadW`
+        // and remains live for the lifetime of `&self` until `Drop` calls `CredFree`.
+        unsafe { self.0.as_ref() }
+    }
+}
 
 impl Drop for CredGuard {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: self.0 is a non-null pointer returned by CredReadW.
-            // We zeroize the credential blob before freeing the struct.
-            unsafe {
-                let cred = &mut *self.0;
-                if !cred.CredentialBlob.is_null() && cred.CredentialBlobSize > 0 {
-                    let slice = slice::from_raw_parts_mut(
-                        cred.CredentialBlob,
-                        cred.CredentialBlobSize as usize,
-                    );
-                    slice.zeroize();
-                }
-                CredFree(self.0 as *const c_void);
+        // SAFETY: `self.0` is a valid, uniquely owned pointer returned by `CredReadW`.
+        // Zeroize the credential blob in-place before releasing the allocation with `CredFree`.
+        unsafe {
+            let cred = self.0.as_mut();
+            if !cred.CredentialBlob.is_null() && cred.CredentialBlobSize > 0 {
+                let slice = slice::from_raw_parts_mut(
+                    cred.CredentialBlob,
+                    cred.CredentialBlobSize as usize,
+                );
+                slice.zeroize();
             }
+            CredFree(self.0.as_ptr() as *const c_void);
         }
     }
 }
@@ -152,10 +163,20 @@ impl CredentialManagerStore {
             return Err(SecretError::CredManError(err));
         }
 
-        // Wrap cred_ptr in CredGuard to ensure in-place zeroization and CredFree on all exit paths.
-        let _guard = CredGuard(cred_ptr);
+        if cred_ptr.is_null() {
+            return Err(SecretError::InvalidSecret(
+                "CredReadW succeeded but returned a null credential pointer".to_string(),
+            ));
+        }
 
-        let cred = unsafe { &*cred_ptr };
+        // Wrap cred_ptr in CredGuard to ensure in-place zeroization and CredFree on all exit paths.
+        let guard = CredGuard::new(cred_ptr).ok_or_else(|| {
+            SecretError::InvalidSecret(
+                "CredReadW succeeded but returned a null credential pointer".to_string(),
+            )
+        })?;
+
+        let cred = guard.as_ref();
 
         let username = if cred.UserName.is_null() {
             String::new()
@@ -206,5 +227,15 @@ impl CredentialManagerStore {
         }
 
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_cred_guard_rejects_null_pointer() {
+        assert!(CredGuard::new(core::ptr::null_mut()).is_none());
     }
 }

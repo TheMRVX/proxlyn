@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed generated `graphify-out/` artifacts from Git tracking (now gitignored as local-only), `docs/engineering/SUBAGENT_PLAYBOOK.md`, and legacy `.agents/workflows/graphify.md` (#61).
 - Removed the deprecated `--password` CLI flag from `proxlyn-cli test-proxy` in favor of interactive no-echo prompting, `--password-stdin`, and `PROXLYN_PROXY_PASSWORD` (#60).
 
+### Security
+- Hardened Win32 FFI pointer handling in `proxlyn-secrets` (`CredGuard` using `NonNull<CREDENTIALW>` with explicit post-`CredReadW` null checks, and non-null slice guards in `DpapiStore`), resolving CodeQL `rust/access-invalid-pointer` (#68).
+
 ## [0.3.0-beta.1] - 2026-12-04
 
 ### Added
