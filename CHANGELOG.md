@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Standardized `README.md` with badges, candid status/limitations, safety precautions, PowerShell/CMD quickstart, project layout table, and documentation index, and codified Semantic Versioning 2.0.0 (`https://semver.org/`) Git tagging rules in `AGENTS.md`, `.agents/rules/semver-tagging.md`, and `docs/engineering/RELEASE_PROCESS.md` (#56).
 - Dual open-source license files (`LICENSE-MIT`, `LICENSE-APACHE`) matching `Cargo.toml` (`MIT OR Apache-2.0`) and Contributor Covenant v2.1 `CODE_OF_CONDUCT.md` (#50).
 - `proxlyn-secrets` crate implementing persistent Windows Credential Manager (`WinCredStore`) and DPAPI (`DpapiStore`) secret stores returning zero-on-drop `ProxySecret` instances (`#33`).
 - `proxlyn-windows` crate providing ABI-stable `ProxlynRedirectContextRaw` / `ProxlynRedirectContext`, Windows SDK WFP redirect IOCTLs (`SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS`, `SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT`, `SIO_SET_WFP_CONNECTION_REDIRECT_RECORDS`), `WfpSocketExt`, `resolve_process_path`, and `MockRedirectContextSource` (`#38`).

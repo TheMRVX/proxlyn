@@ -1,26 +1,43 @@
 # Release Process
 
-## 1. Versioning Specification
+## 1. Versioning Specification (`SemVer 2.0.0`)
 
-Proxlyn adheres strictly to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html):
-- **MAJOR (`x.0.0`):** Incompatible API, configuration schema, or protocol changes.
-- **MINOR (`0.x.0`):** Backward-compatible new features, rule engine extensions, or protocol support.
-- **PATCH (`0.0.x`):** Backward-compatible bug fixes, security remediations, and performance enhancements.
+Proxlyn adheres strictly to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) (`MAJOR.MINOR.PATCH` with optional pre-release identifiers).
 
-## 2. Release Lifecycle
+### Pre-`1.0.0` Development (`0.y.z`, SemVer §4)
+- **MINOR (`0.Y.0`):** Completed milestone, newly added workspace crate, or breaking public API, configuration schema, or driver ABI change. Resets `PATCH` to `0`.
+- **PATCH (`0.y.Z`):** Backward-compatible bug fixes, security remediations, or non-breaking incremental additions between milestones.
+- **Pre-release (`0.y.z-alpha.N`, `0.y.z-beta.N`, `1.0.0-rc.N`):** Preview builds prior to promoting a milestone or `v1.0.0` (dot-separated numeric identifiers per SemVer §9).
 
-1. **Milestone Completion:** All issues assigned to the release milestone must be closed and verified on `main`.
-2. **Changelog Preparation:** Update `CHANGELOG.md` converting unreleased bullet points into a versioned section with release date.
-3. **Version Bump:** Update crate versions in `Cargo.toml`.
-4. **Release PR:** Submit an atomic release PR (`chore(release): prepare vX.Y.Z`).
-5. **Tagging:** After PR merges to `main`, create an annotated, signed git tag:
+### Stable Releases (`>=1.0.0`, SemVer §6–§8)
+- **MAJOR (`X.0.0`):** Incompatible public API, CLI flag removal, configuration schema break, or wire/driver ABI break (`feat!:` / `BREAKING CHANGE:`).
+- **MINOR (`x.Y.0`):** Backward-compatible new features, rule engine extensions, or protocol support (`feat`).
+- **PATCH (`x.y.Z`):** Backward-compatible bug fixes, security remediations, dependency patches, and performance enhancements (`fix`, `perf`, security `chore`).
+
+## 2. Tagging Policy
+
+- **Format:** All Git release tags MUST be **annotated tags** prefixed with lowercase `v` (`vX.Y.Z` or `vX.Y.Z-rc.N`), matching `[workspace.package].version` in `Cargo.toml` without the `v` prefix. Lightweight tags (`git tag vX.Y.Z`) are prohibited.
+- **Branch Restriction:** Tags MUST only be created on commits already merged to `main` with all required `CI` and `Security` (Gitleaks + `cargo-audit`) checks passing.
+- **Immutability (SemVer §3):** Once a tag `vX.Y.Z` is pushed to `origin`, it MUST NEVER be deleted, moved, or overwritten. Any post-release fix MUST be released under a new incremented version (`vX.Y.(Z+1)`).
+- **Authorization:** Pushing release tags and publishing GitHub Releases require explicit repository owner authorization.
+
+## 3. Release Lifecycle
+
+1. **Milestone Completion:** Verify all issues targeted for the release are closed and verified on `main`.
+2. **Version Bump & Lockfile Sync:** Update `[workspace.package].version` in root `Cargo.toml` to `X.Y.Z` and verify `Cargo.lock` updates cleanly.
+3. **Changelog Preparation:** Move entries from `## [Unreleased]` in `CHANGELOG.md` into `## [X.Y.Z] - YYYY-MM-DD` (Keep a Changelog 1.1.0 format) and update version comparison links at the bottom of `CHANGELOG.md`.
+4. **Knowledge Graph Sync:** Run `graphify update .` so `graphify-out/` reflects the release state.
+5. **Release PR:** Submit an atomic release PR (`chore(release): prepare vX.Y.Z`) from an isolated worktree and squash-merge to `main` once all `CI` and `Security` checks pass.
+6. **Annotated Tagging:** After the release PR merges to `main` and with owner approval, create and push an annotated (and optionally GPG/SSH-signed) tag on the merged `main` commit:
    ```bash
+   git checkout main
+   git pull --ff-only origin main
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    git push origin vX.Y.Z
    ```
-6. **Artifact Generation:** GitHub Actions builds release binaries (`proxlyn-cli.exe`) from the tagged commit, computes SHA256 checksums, and attaches them to the GitHub Release.
+7. **Artifact Generation:** Build release binaries from the tagged commit, compute SHA-256 checksums, and attach verified artifacts to the GitHub Release.
 
-## 3. Signing and Security
+## 4. Signing and Security
 
-- Release binaries and future Windows drivers require digital signatures before public distribution.
-- Production signing certificates and keys remain strictly outside the repository and are never committed or exposed in CI logs.
+- Production release binaries and Windows kernel drivers require valid digital signatures prior to broad public distribution.
+- Production signing certificates and private keys remain strictly outside the repository and are never committed or exposed in CI logs.
