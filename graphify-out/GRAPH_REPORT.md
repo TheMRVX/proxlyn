@@ -1,17 +1,17 @@
-# Graph Report - 51-targetaddr-crlf-validation  (2026-12-04)
+# Graph Report - 50-licenses-and-coc  (2026-12-04)
 
 ## Corpus Check
-- 60 files · ~41,313 words
+- 61 files · ~41,704 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 6 file(s) not represented in the graph (top: (none) 3, .toml 1, .inf 1)
+- Unclassified: 8 file(s) not represented in the graph (top: (none) 5, .toml 1, .inf 1)
 
 ## Summary
-- 889 nodes · 1518 edges · 64 communities (54 shown, 10 thin omitted)
+- 898 nodes · 1527 edges · 64 communities (57 shown, 7 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 6 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c5f6a9ee`
+- Built from commit: `3720d91d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -19,33 +19,33 @@
 - DestinationIdentity
 - proxlyn-windows/src/lib.rs
 - main.rs
-- rule.rs
+- .new
 - steps
 - dpapi.rs
 - socks5.rs
 - proxlyn-core/src/lib.rs
-- ProxyConfig
+- ProxySecret
 - bug_report.yml
 - feature_request.yml
 - http_connect.rs
 - TargetAddr
 - ProxyError
 - secrets_integration.rs
-- The Atomic Task Lifecycle
+- Git & GitHub Engineering Strategy
 - updates
 - contact_links
 - 2.2. Verified Complete PE Import Tables (`STATIC_BINARY_OBSERVATION`)
 - MVP Atomic Task Plan (M3-M6)
 - proxlyn-core
 - steps
-- 3. User-Mode Application Architecture (`Proxifier.exe`)
+- The Atomic Task Lifecycle
 - _DEVICE_CONTEXT
 - RuleValidationError
 - _PROXLYN_REDIRECT_CONTEXT
 - http_connect_integration.rs
 - Research Limitations, Tooling Constraints, and Epistemic Boundaries
 - 2. Testing Tiers
-- REA Setup, Integration, and Diagnostic Validation
+- 5. Traceable Invocations on Target Binaries
 - 2. Profile Configuration Schema (`.ppx`) (`STATIC_BINARY_OBSERVATION`)
 - PULL_REQUEST_TEMPLATE.md
 - Proxlyn Documentation Maintainer Subagent
@@ -57,24 +57,26 @@
 - docs/README.md
 - winsock.rs
 - Proxlyn Kernel Callout Driver (`ProxlynDrv.sys`)
-- ProxySecret
+- Contributor Covenant Code of Conduct
 - MockRedirectContextSource
 - DomainPattern
 - ProxlynRedirectContextRaw
 - ApplicationIdentity
-- IpNetworkMatcher
+- rule.rs
 - UnknownDestinationPolicy
-- RuleAction
+- ProxyFailureError
 - ProxlynRedirectContext
-- test_direct_matcher_validation_bypasses_caught
+- PortMatcher
 - CredentialManagerStore
-- 5. Traceable Invocations on Target Binaries
+- ProxyConfig
+- Proxlyn
 - SecretError
 - credman.rs
 - WfpSocketExt
 - _PROXLYN_DRIVER_STATS
-- Architecture Overview
+- Socks5Client
 - driver.h
+- Proxifier vs. Proxlyn Feature and Behavioral Matrix
 - ProxyProtocol
 - shared_abi.h
 - Release Process
@@ -106,7 +108,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (64 total, 10 thin omitted)
+## Communities (64 total, 7 thin omitted)
 
 ### Community 0 - "DestinationIdentity"
 Cohesion: 0.06
@@ -120,9 +122,9 @@ Nodes (4): AF_INET, AF_INET6, SIO_QUERY_WFP_CONNECTION_REDIRECT_CONTEXT, SIO_SET
 Cohesion: 0.09
 Nodes (17): Cli, Commands, TestProxy, Version, main(), read_password_from_stdin(), resolve_proxy_password(), resolve_proxy_password_with() (+9 more)
 
-### Community 3 - "rule.rs"
-Cohesion: 0.28
-Nodes (12): ConnectionContext<'a>, dummy_proxy(), test_application_identity_path_and_name_matching(), test_destination_identity_simultaneous_ip_and_domain_matching(), test_deterministic_proxy_failure_decisions(), test_fail_closed_unknown_destination_policy(), test_incomplete_destination_contract_and_ordering_semantics(), test_ipv4_and_ipv6_cidr_matching() (+4 more)
+### Community 3 - ".new"
+Cohesion: 0.21
+Nodes (17): ConnectionContext<'a>, dummy_proxy(), RuleAction, Block, Direct, Proxy, test_application_identity_path_and_name_matching(), test_configuration_update_atomicity_and_deregistration() (+9 more)
 
 ### Community 4 - "steps"
 Cohesion: 0.08
@@ -133,12 +135,12 @@ Cohesion: 0.08
 Nodes (23): ATYP_DOMAIN, ATYP_IPV4, ATYP_IPV6, AUTH_METHOD_NO_ACCEPTABLE, AUTH_METHOD_NO_AUTH, AUTH_METHOD_USER_PASS, CMD_CONNECT, REP_ADDRESS_NOT_SUPPORTED (+15 more)
 
 ### Community 7 - "proxlyn-core/src/lib.rs"
-Cohesion: 0.16
-Nodes (14): test_core_version(), version(), ApplicationMatcher, Any, BinaryName, FullPath, ConnectionContext, MatchOutcome (+6 more)
+Cohesion: 0.15
+Nodes (15): test_core_version(), version(), ApplicationMatcher, Any, BinaryName, FullPath, ConnectionContext, MatchOutcome (+7 more)
 
-### Community 8 - "ProxyConfig"
-Cohesion: 0.10
-Nodes (9): HttpConnectClient, ProxyAuth, None, UsernamePassword, ProxyClient, ProxyConfig, test_proxy_config_anonymous(), test_proxy_config_with_auth() (+1 more)
+### Community 8 - "ProxySecret"
+Cohesion: 0.14
+Nodes (7): ProxyAuth, None, UsernamePassword, ProxyClient, ProxySecret, test_proxy_config_with_auth(), test_proxy_secret_debug_redacted()
 
 ### Community 9 - "bug_report.yml"
 Cohesion: 0.14
@@ -153,20 +155,20 @@ Cohesion: 0.18
 Nodes (16): BASE64_ALPHABET, base64_encode(), MAX_HEADER_SIZE, parse_status_code(), read_response_headers(), test_base64_encode_credentials(), test_base64_encode_rfc4648_test_vectors(), test_build_connect_request_anonymous() (+8 more)
 
 ### Community 12 - "TargetAddr"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (5): TargetAddr, Domain, Ip, test_reject_crlf_and_smuggling_characters(), validate_domain_name()
 
 ### Community 13 - "ProxyError"
-Cohesion: 0.25
-Nodes (9): ProxyError, AuthenticationFailed, ConnectionRefused, InvalidAddress, Io, ProtocolError, Timeout, test_error_display() (+1 more)
+Cohesion: 0.20
+Nodes (8): ProxyError, AuthenticationFailed, ConnectionRefused, InvalidAddress, Io, ProtocolError, Timeout, test_error_display()
 
 ### Community 14 - "secrets_integration.rs"
 Cohesion: 0.16
 Nodes (3): CredentialCleanupGuard, test_credman_roundtrip_with_raii_cleanup(), test_credman_update_existing()
 
-### Community 15 - "The Atomic Task Lifecycle"
-Cohesion: 0.04
-Nodes (42): Code of Conduct & Operating Standards, Contributing to Proxlyn, Development Process, Development Workflow, Step 10: Squash Merge and Cleanup, Step 1: Issue Intake and Scope Definition, Step 2: Worktree Creation, Step 3: Incremental Implementation (+34 more)
+### Community 15 - "Git & GitHub Engineering Strategy"
+Cohesion: 0.11
+Nodes (19): 1. Overview and Core Principles, 2. Repository Governance, 3. Branching Model and Naming Conventions, 4. Git Worktree Lifecycle, 5. Conventional Commits Specification, 6. Pull Request Policy, 7. Mandatory CI/CD Gates, 8. Rollback and Hotfix Procedures (+11 more)
 
 ### Community 16 - "updates"
 Cohesion: 0.25
@@ -177,8 +179,8 @@ Cohesion: 0.33
 Nodes (5): blank_issues_enabled, contact_links, about, name, url
 
 ### Community 18 - "2.2. Verified Complete PE Import Tables (`STATIC_BINARY_OBSERVATION`)"
-Cohesion: 0.22
-Nodes (9): 1. `fwpkclnt.sys` (Windows Filtering Platform Kernel Client — Exactly 26 APIs), 2.1. INF Installation Registration (`STATIC_BINARY_OBSERVATION`), 2.2. Verified Complete PE Import Tables (`STATIC_BINARY_OBSERVATION`), 2.3. WFP Layers and Filtering Callouts (`STATIC_BINARY_OBSERVATION` + `MICROSOFT_DOCUMENTATION`), 2. Kernel Driver Architecture (`ProxifierDrv.sys`), 2. `ntoskrnl.exe` (Windows Kernel Executive — Exactly 15 APIs), 3. `NDIS.SYS` (Network Driver Interface Specification — Exactly 7 APIs), 4. `WppRecorder.sys` (Software Tracing — Exactly 3 APIs) (+1 more)
+Cohesion: 0.12
+Nodes (16): 1. `fwpkclnt.sys` (Windows Filtering Platform Kernel Client — Exactly 26 APIs), 1. Scope and Target Artifacts, 2.1. INF Installation Registration (`STATIC_BINARY_OBSERVATION`), 2.2. Verified Complete PE Import Tables (`STATIC_BINARY_OBSERVATION`), 2.3. WFP Layers and Filtering Callouts (`STATIC_BINARY_OBSERVATION` + `MICROSOFT_DOCUMENTATION`), 2. Kernel Driver Architecture (`ProxifierDrv.sys`), 2. `ntoskrnl.exe` (Windows Kernel Executive — Exactly 15 APIs), 3.1. Kernel Driver Communication (`STATIC_BINARY_OBSERVATION` + `INFERENCE`) (+8 more)
 
 ### Community 19 - "MVP Atomic Task Plan (M3-M6)"
 Cohesion: 0.67
@@ -192,16 +194,16 @@ Nodes (4): proxlyn-cli, proxlyn-core, proxlyn-secrets, proxlyn-windows
 Cohesion: 0.07
 Nodes (30): name, runs-on, steps, GITLEAKS_SHA256, GITLEAKS_VERSION, env, name, runs-on (+22 more)
 
-### Community 22 - "3. User-Mode Application Architecture (`Proxifier.exe`)"
-Cohesion: 0.25
-Nodes (7): 1. Scope and Target Artifacts, 3.1. Kernel Driver Communication (`STATIC_BINARY_OBSERVATION` + `INFERENCE`), 3.2. Inter-Process Communication (IPC) (`STATIC_BINARY_OBSERVATION` + `INFERENCE`), 3.3. Windows Service Integration (`STATIC_BINARY_OBSERVATION`), 3.4. Winsock and Networking Stack (`STATIC_BINARY_OBSERVATION` + `MICROSOFT_DOCUMENTATION`), 3. User-Mode Application Architecture (`Proxifier.exe`), Proxifier Native Windows Analysis and Binary Evidence
+### Community 22 - "The Atomic Task Lifecycle"
+Cohesion: 0.18
+Nodes (11): Step 10: Squash Merge and Cleanup, Step 1: Issue Intake and Scope Definition, Step 2: Worktree Creation, Step 3: Incremental Implementation, Step 4: Documentation Synchronization, Step 5: Local Quality Verification, Step 6: Commit, Step 7: Push & Open Pull Request (+3 more)
 
 ### Community 23 - "_DEVICE_CONTEXT"
 Cohesion: 0.11
 Nodes (12): _DEVICE_CONTEXT, ActiveRedirects, CalloutIdV4, CalloutIdV6, ConfigLock, LocalProxyPortV4, LocalProxyPortV6, ProxyServicePid (+4 more)
 
 ### Community 24 - "RuleValidationError"
-Cohesion: 0.20
+Cohesion: 0.18
 Nodes (10): ProxyRegistry, RoutingPolicy, RuleEngine, RuleValidationError, DanglingProxyReference, EmptyRuleName, InvalidApplication, ReversedPortRange (+2 more)
 
 ### Community 25 - "_PROXLYN_REDIRECT_CONTEXT"
@@ -220,9 +222,9 @@ Nodes (9): 1. Overview, 2. Tooling and Provider Constraints, 3. Hardware and Res
 Cohesion: 0.25
 Nodes (7): 1. Objectives, 2. Testing Tiers, 3. Coverage and Quality Criteria, Testing Policy, Tier 1: Unit Tests, Tier 2: Protocol Integration Tests, Tier 3: System & Platform Tests (Future Milestones)
 
-### Community 29 - "REA Setup, Integration, and Diagnostic Validation"
-Cohesion: 0.25
-Nodes (7): 1. Executive Summary, 2. Server Identity and MCP Registration, 3. Analysis Provider Diagnostic Matrix, 4.1. Tool Catalog Findings, 4.2. Tooling Strategy for Import & Certificate Verification, 4. REA Tool Catalog Verification & Specific Tooling Scope, REA Setup, Integration, and Diagnostic Validation
+### Community 29 - "5. Traceable Invocations on Target Binaries"
+Cohesion: 0.14
+Nodes (13): 1. Executive Summary, 2. Server Identity and MCP Registration, 3. Analysis Provider Diagnostic Matrix, 4.1. Tool Catalog Findings, 4.2. Tooling Strategy for Import & Certificate Verification, 4. REA Tool Catalog Verification & Specific Tooling Scope, 5.1. Probe Session Status, 5.2. Target Opening (+5 more)
 
 ### Community 30 - "2. Profile Configuration Schema (`.ppx`) (`STATIC_BINARY_OBSERVATION`)"
 Cohesion: 0.17
@@ -253,8 +255,8 @@ Cohesion: 0.33
 Nodes (5): Credential Protection & Secret Lifecycle, Reporting a Vulnerability, Security Policy, Security Principles, Supported Versions
 
 ### Community 38 - "docs/README.md"
-Cohesion: 0.20
-Nodes (6): Contents, Proxlyn Documentation, 1. Overview, 2. Standardized Classification Schema, 3. Comparison Matrix, Proxifier vs. Proxlyn Feature and Behavioral Matrix
+Cohesion: 0.18
+Nodes (6): Code of Conduct & Operating Standards, Contributing to Proxlyn, Development Process, Development Workflow, Contents, Proxlyn Documentation
 
 ### Community 39 - "winsock.rs"
 Cohesion: 0.17
@@ -264,13 +266,17 @@ Nodes (7): SIO_QUERY_WFP_CONNECTION_REDIRECT_RECORDS, LiveRedirectSource, query_
 Cohesion: 0.12
 Nodes (15): 1.1. Dual-Component System Model, 1. Overview and Architecture, 2. Clean-Room Design Justification, 3.1. 40-Byte Layout Table, 3.2. WFP Winsock IOCTL Codes, 3. ABI Specification & Memory Layout, 4. Memory Ownership Rules (WFP Lifetime), 5. Build Requirements (+7 more)
 
+### Community 41 - "Contributor Covenant Code of Conduct"
+Cohesion: 0.22
+Nodes (7): Attribution, Contributor Covenant Code of Conduct, Enforcement, Enforcement Responsibilities, Our Pledge, Our Standards, Scope
+
 ### Community 42 - "MockRedirectContextSource"
 Cohesion: 0.15
 Nodes (3): LiveRedirectSource<T>, MockRedirectContextSource, RedirectContextSource
 
 ### Community 43 - "DomainPattern"
-Cohesion: 0.24
-Nodes (8): DomainPattern, Any, Wildcard, InvalidDomainPattern, test_wildcard_apex_domain_semantics(), WildcardApexPolicy, IncludeApex, SubdomainsOnly
+Cohesion: 0.23
+Nodes (9): DomainPattern, Any, Exact, Wildcard, InvalidDomainPattern, test_wildcard_apex_domain_semantics(), WildcardApexPolicy, IncludeApex (+1 more)
 
 ### Community 44 - "ProxlynRedirectContextRaw"
 Cohesion: 0.23
@@ -280,37 +286,45 @@ Nodes (4): ProxlynRedirectContextRaw, RedirectContextError, BufferTooSmall, Unsu
 Cohesion: 0.18
 Nodes (3): ApplicationIdentity, normalize_windows_path(), test_application_identity_windows_normalization()
 
-### Community 46 - "IpNetworkMatcher"
-Cohesion: 0.25
-Nodes (5): IpNetworkMatcher, Exact, Ipv4Net, Ipv6Net, InvalidCidr
+### Community 46 - "rule.rs"
+Cohesion: 0.20
+Nodes (7): IpNetworkMatcher, Exact, Ipv4Net, Ipv6Net, InvalidCidr, Domain, test_direct_matcher_validation_bypasses_caught()
 
 ### Community 47 - "UnknownDestinationPolicy"
-Cohesion: 0.17
+Cohesion: 0.18
 Nodes (10): ProxyFailurePolicy, BypassDirect, FailClosed, FallbackProxy, test_dangling_proxy_reference_locations(), UnknownDestinationPolicy, BypassDirect, FailClosed (+2 more)
 
-### Community 48 - "RuleAction"
-Cohesion: 0.27
-Nodes (9): ProxyFailureError, FailClosed, FallbackCycle, FallbackUnavailable, UnregisteredProxy, RuleAction, Block, Direct (+1 more)
+### Community 48 - "ProxyFailureError"
+Cohesion: 0.53
+Nodes (5): ProxyFailureError, FailClosed, FallbackCycle, FallbackUnavailable, UnregisteredProxy
 
-### Community 50 - "test_direct_matcher_validation_bypasses_caught"
-Cohesion: 0.18
-Nodes (9): Exact, PortMatcher, Any, Range, Single, Domain, Ip, test_configuration_update_atomicity_and_deregistration() (+1 more)
+### Community 50 - "PortMatcher"
+Cohesion: 0.40
+Nodes (4): PortMatcher, Any, Range, Single
 
-### Community 52 - "5. Traceable Invocations on Target Binaries"
-Cohesion: 0.33
-Nodes (6): 5.1. Probe Session Status, 5.2. Target Opening, 5.3. PE Resource Inspection, 5.4. Binary Layout and Headers via GNU objdump, 5.5. Target Closure, 5. Traceable Invocations on Target Binaries
+### Community 52 - "ProxyConfig"
+Cohesion: 0.25
+Nodes (3): HttpConnectClient, ProxyConfig, test_proxy_config_anonymous()
+
+### Community 53 - "Proxlyn"
+Cohesion: 0.22
+Nodes (9): Building Locally, CLI Proxy Verification, Community & License, Governance and Workflow, Key Goals, Low-Resource Compilation, Prerequisites, Proxlyn (+1 more)
 
 ### Community 54 - "SecretError"
-Cohesion: 0.27
+Cohesion: 0.16
 Nodes (6): DpapiStore, SecretError, CredManError, DpapiError, InvalidSecret, Io
 
 ### Community 57 - "_PROXLYN_DRIVER_STATS"
 Cohesion: 0.22
 Nodes (7): _PROXLYN_DRIVER_STATS, ActiveRedirectedFlows, LocalProxyPortV4, LocalProxyPortV6, RegisteredProxyPid, TotalConnectionsBypassed, TotalConnectionsRedirected
 
-### Community 58 - "Architecture Overview"
-Cohesion: 0.50
-Nodes (4): ADR-0001 Native Rust & Win32, ADR-0002 WFP Interception & Loop Prevention, ADR-0003 Credential Protection & WinCred, Architecture Overview
+### Community 58 - "Socks5Client"
+Cohesion: 0.33
+Nodes (5): Socks5Client, ADR-0001 Native Rust & Win32, ADR-0002 WFP Interception & Loop Prevention, ADR-0003 Credential Protection & WinCred, Architecture Overview
+
+### Community 60 - "Proxifier vs. Proxlyn Feature and Behavioral Matrix"
+Cohesion: 0.40
+Nodes (4): 1. Overview, 2. Standardized Classification Schema, 3. Comparison Matrix, Proxifier vs. Proxlyn Feature and Behavioral Matrix
 
 ### Community 61 - "ProxyProtocol"
 Cohesion: 0.33
@@ -326,23 +340,23 @@ Nodes (4): 1. Versioning Specification, 2. Release Lifecycle, 3. Signing and Sec
 
 ## Knowledge Gaps
 - **81 isolated node(s):** `proxlyn-cli`, `Version`, `TestProxy`, `Io`, `ProtocolError` (+76 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 405 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **10 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 412 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **7 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `ProxySecret` connect `ProxySecret` to `main.rs`, `dpapi.rs`, `socks5.rs`, `proxlyn-core/src/lib.rs`, `ProxyConfig`, `http_connect.rs`, `ProxyError`, `secrets_integration.rs`, `CredentialManagerStore`, `proxlyn-secrets/src/lib.rs`, `SecretError`, `credman.rs`, `Architecture Overview`, `ProxyProtocol`?**
-  _High betweenness centrality (0.091) - this node is a cross-community bridge._
+- **Why does `ProxySecret` connect `ProxySecret` to `main.rs`, `dpapi.rs`, `socks5.rs`, `proxlyn-core/src/lib.rs`, `http_connect.rs`, `secrets_integration.rs`, `CredentialManagerStore`, `SecretError`, `credman.rs`, `Socks5Client`, `ProxyProtocol`?**
+  _High betweenness centrality (0.089) - this node is a cross-community bridge._
 - **What connects `proxlyn-cli`, `Version`, `TestProxy` to the rest of the system?**
   _81 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `DestinationIdentity` be split into smaller, more focused modules?**
   _Cohesion score 0.06308610400682012 - nodes in this community are weakly interconnected._
-- **Why does `DestinationIdentity` connect `DestinationIdentity` to `Architecture Overview`, `rule.rs`, `proxlyn-core/src/lib.rs`?**
+- **Why does `DestinationIdentity` connect `DestinationIdentity` to `Socks5Client`, `.new`, `rule.rs`, `proxlyn-core/src/lib.rs`?**
   _High betweenness centrality (0.035) - this node is a cross-community bridge._
 - **Should `main.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.0855614973262032 - nodes in this community are weakly interconnected._
-- **Why does `ProxyConfig` connect `ProxyConfig` to `main.rs`, `rule.rs`, `socks5.rs`, `proxlyn-core/src/lib.rs`, `http_connect.rs`, `TargetAddr`, `ProxyError`, `RuleValidationError`, `http_connect_integration.rs`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+- **Why does `ProxyConfig` connect `ProxyConfig` to `main.rs`, `.new`, `http_connect_integration.rs`, `socks5.rs`, `proxlyn-core/src/lib.rs`, `ProxySecret`, `http_connect.rs`, `TargetAddr`, `rule.rs`, `RuleValidationError`, `Socks5Client`?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._
 - **Should `steps` be split into smaller, more focused modules?**
   _Cohesion score 0.082010582010582 - nodes in this community are weakly interconnected._
