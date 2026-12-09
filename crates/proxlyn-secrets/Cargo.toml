@@ -10,7 +10,7 @@ publish = false
 description = "Windows Credential Manager and DPAPI persistent secret store for Proxlyn"
 
 [dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security_Credentials",
     "Win32_Security_Cryptography",
