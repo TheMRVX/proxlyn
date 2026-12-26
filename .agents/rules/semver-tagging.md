@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: Mandatory Semantic Versioning 2.0.0 and annotated Git tagging policy. Apply whenever preparing releases, bumping Cargo.toml versions, updating CHANGELOG.md, or creating Git tags.
+---
+
 ## Semantic Versioning & Git Tagging (`SemVer 2.0.0`)
 
 Proxlyn follows [Semantic Versioning 2.0.0](https://semver.org/) strictly for workspace versions and Git release tags.

@@ -8,9 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Spec-Driven Development (SDD) workflow skill (`.agents/skills/sdd-workflow/`), slash-command workflows (`.agents/workflows/`), critical-module guardrails (`.agents/rules/critical-modules.md`), and `docs/specs/`, `docs/plans/`, and `docs/archive/tracking/` directories aligned with Proxlyn's existing documentation layout (#74).
+- Automated `Docs CI` GitHub Actions workflow (`.github/workflows/docs-ci.yml`) running `markdownlint-cli2` (`.markdownlint-cli2.jsonc`) and `lychee` link verification (`.lychee.toml`) (#74).
 - `deny.toml` and `cargo-deny` (`licenses`, `bans`, `sources`) verification in `.github/workflows/security.yml` and `.github/workflows/release.yml` (#60).
 
 ### Changed
+- Refined root `AGENTS.md` with explicit Cargo verification commands, architecture map, 3-tier operational boundaries, and post-compaction re-read rules; added valid YAML frontmatter to `.agents/rules/semver-tagging.md`; extended `.agents/skills/proxlyn-doc-maintainer/SKILL.md`, `docs/README.md`, `docs/engineering/DEVELOPMENT_WORKFLOW.md`, and `docs/engineering/CI_CD.md` (#74).
 - Rewrote `README.md` with top-level status table, consolidated limitations/non-goals, safe PowerShell credential examples (`Read-Host -AsSecureString`), `RuleEngine` API snippet, Mermaid architecture diagram, driver signing/HVCI notes, and standard Rust dual-license text (#61).
 - Updated `ADR-0001`, `ADR-0002` (adding WinDivert/Wintun rationale, HVCI, and WHQL/attestation signing path), `ADR-0003`, `driver/README.md` (aligning TCP-only scope), `SECURITY.md`, `CONTRIBUTING.md`, `CI_CD.md`, `RELEASE_PROCESS.md`, and `MVP_TASK_PLAN.md` (#61).
 - Updated HTTP CONNECT protocol documentation references from obsoleted RFC 7231 to RFC 9110 (§9.3.6) and RFC 9112 (#60).
