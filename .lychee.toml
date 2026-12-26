@@ -1,0 +1,19 @@
+offline = false
+no_progress = true
+max_retries = 2
+timeout = 20
+
+exclude_path = [
+  "target",
+  ".worktrees",
+  "docs/archive",
+  "graphify-out"
+]
+
+exclude = [
+  "^http://localhost",
+  "^http://127\\.0\\.0\\.1",
+  "^https?://example\\.com",
+  "^mailto:",
+  "graphify-out/"
+]

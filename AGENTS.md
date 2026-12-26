@@ -1,57 +1,75 @@
 # AGENTS.md — Persistent Agent Operating Guidelines
 
-This document defines the mandatory operating policies and engineering standards for automated agents working on the **Proxlyn** repository.
+Single authoritative governance file for automated agents working on **Proxlyn**.
 
-## 1. Project Purpose and Scope
+## 1. Project Overview & Stack
 
-Proxlyn is a native Windows per-application proxy routing project built primarily in Rust with targeted Win32 and Windows Filtering Platform (WFP) integration.
+- **Project:** Native Windows per-application TCP proxy router built in Rust with targeted Win32 and Windows Filtering Platform (WFP) integration.
+- **Stack:** Rust (`edition = "2021"`, MSRV `1.85` in `Cargo.toml`), Tokio async runtime, `windows-sys`, and KMDF C driver scaffold (`driver/ProxlynDrv/`). No Electron, Chromium, or heavyweight web runtimes.
+- **Public-Specification Boundary:** All protocol, interception, and routing designs must derive strictly from official public specifications (RFC 1928/1929 SOCKS5, RFC 9110/9112 HTTP CONNECT, Microsoft WDK/WFP documentation).
 
-## 2. Core Constraints
+## 2. Verification & Build Commands
 
-- **Language & Runtime:** Rust for core networking, protocol parsing, and rule evaluation (`proxlyn-core` enforces `#![deny(unsafe_code)]`). Minimal Win32/C++ for Windows OS and WFP integration. No Electron, Chromium, or heavyweight web runtimes.
-- **Resource Discipline:** Target low CPU and memory overhead and small binary size. Throttle local compilation (`CARGO_BUILD_JOBS=2`) on resource-constrained development machines; heavy verification runs on GitHub Actions.
-- **Public-Specification Boundary:** All network protocol implementations, interception designs, and routing logic must derive from official public specifications (e.g., RFC 1928/1929 for SOCKS5, RFC 9110/9112 for HTTP CONNECT, Microsoft WDK/WFP documentation).
+Throttle local Cargo parallelism on resource-constrained machines (`CARGO_BUILD_JOBS=2`); full verification runs on GitHub Actions.
 
-## 3. Mandatory Development Workflow
+- **Format check:** `cargo fmt --all -- --check`
+- **Lint:** `CARGO_BUILD_JOBS=2 cargo clippy --workspace --all-targets --locked -- -D warnings`
+- **Test all:** `CARGO_BUILD_JOBS=2 cargo test --workspace --locked`
+- **Test single:** `CARGO_BUILD_JOBS=2 cargo test -p <crate> --locked <test_name>`
+- **Build:** `CARGO_BUILD_JOBS=2 cargo build --workspace --locked`
 
-All work must follow the repository engineering policies:
-- **Canonical Strategy:** Read and follow [`docs/engineering/GIT_STRATEGY.md`](docs/engineering/GIT_STRATEGY.md).
-- **Trunk-Based:** `main` is the sole integration branch. Direct commits and force pushes to `main` are prohibited.
-- **Issue-Driven:** Every change originates from a scoped GitHub Issue with clear acceptance criteria.
-- **Worktree Isolation:** Use an isolated git worktree under `.worktrees/` for each feature branch.
-- **Conventional Commits:** Follow Conventional Commits 1.0.0 (`feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`). See [`docs/engineering/GIT_STRATEGY.md`](docs/engineering/GIT_STRATEGY.md).
-- **PR Lifecycle:** Every change merges via Pull Request with required `CI` and `Security` checks passing, followed by squash merge.
-- **Continuous Documentation:** Keep documentation synchronized in the same PR.
+## 3. Architecture Map
 
-## 4. Semantic Versioning & Git Tagging Policy (`SemVer 2.0.0`)
+- `crates/proxlyn-core/` — SOCKS5, HTTP CONNECT, `RuleEngine`, `ProxySecret` (`#![deny(unsafe_code)]`)
+- `crates/proxlyn-cli/` — Diagnostic CLI (`proxlyn-cli.exe`)
+- `crates/proxlyn-secrets/` — Windows Credential Manager and DPAPI secret stores (Win32 FFI)
+- `crates/proxlyn-windows/` — WFP redirect context, IOCTL wrappers, process path resolution (Win32 FFI)
+- `driver/ProxlynDrv/` — KMDF WFP callout driver scaffold and shared C ABI (`shared_abi.h`)
+- `docs/architecture/` — System overview ([`docs/architecture/overview.md`](docs/architecture/overview.md)) and immutable ADRs ([`docs/architecture/adr/`](docs/architecture/adr/))
+- `docs/specs/` — Living feature specifications (`PRODUCT-SPEC` / `TECHNICAL-SPEC`) when scoped beyond an issue
+- `docs/engineering/` — Canonical roadmap ([`MVP_TASK_PLAN.md`](docs/engineering/MVP_TASK_PLAN.md)) and engineering policies
+- `docs/plans/` — Active single-feature execution plans (archived to `docs/archive/tracking/` after merge)
 
-All release versions and Git tags MUST follow [Semantic Versioning 2.0.0](https://semver.org/), [`.agents/rules/semver-tagging.md`](.agents/rules/semver-tagging.md), and [`docs/engineering/RELEASE_PROCESS.md`](docs/engineering/RELEASE_PROCESS.md):
+## 4. Mandatory Workflow & Versioning
 
-- **Annotated Tag Format:** Use annotated tags prefixed with `v` (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`). Lightweight tags are prohibited. `X.Y.Z` MUST match `[workspace.package].version` in `Cargo.toml`.
-- **Increment Rules:**
-  - **Pre-`1.0.0` (`0.y.z`):** Bump `MINOR` (`0.Y.0`) for completed milestones, new crates, or breaking API/ABI changes; bump `PATCH` (`0.y.Z`) for bug fixes, security patches, and non-breaking increments; use `-alpha.N` / `-beta.N` / `-rc.N` for pre-releases.
-  - **Stable (`>=1.0.0`):** Bump `MAJOR` for breaking changes (`feat!:` / `BREAKING CHANGE:`), `MINOR` for backward-compatible features (`feat`), and `PATCH` for backward-compatible fixes/security patches (`fix`, `perf`).
-- **Pre-Tag Gate:** Tag ONLY a merged `main` commit after an atomic `chore(release): prepare vX.Y.Z` PR (bumping `Cargo.toml`/`Cargo.lock` and finalizing `CHANGELOG.md` with release date and compare links) has passed all `CI` and `Security` checks.
-- **Tag Immutability & Approval:** Never delete, move, or re-tag a pushed version (SemVer §3); ship fixes as a new version instead. Never push a release tag or publish a GitHub Release without explicit owner authorization.
+- **Canonical Git Strategy:** Follow [`docs/engineering/GIT_STRATEGY.md`](docs/engineering/GIT_STRATEGY.md) and [`docs/engineering/DEVELOPMENT_WORKFLOW.md`](docs/engineering/DEVELOPMENT_WORKFLOW.md).
+- **Trunk-Based & Issue-Driven:** `main` is the sole integration branch. Every change originates from a scoped GitHub Issue with clear acceptance criteria and merges via Pull Request (squash merge) after `CI`, `Security`, and `Docs CI` pass.
+- **Worktree Isolation:** Develop each feature branch (`<type>/<issue-id>-<slug>`) in an isolated git worktree under `.worktrees/`.
+- **Conventional Commits 1.0.0:** Use `<type>(<scope>): <imperative summary>` with approved scopes (`core`, `proxy`, `socks5`, `http`, `rules`, `dns`, `windows`, `service`, `ui`, `driver`, `ci`, `docs`, `deps`).
+- **SemVer 2.0.0 & Release Tagging:** Follow [`.agents/rules/semver-tagging.md`](.agents/rules/semver-tagging.md) and [`docs/engineering/RELEASE_PROCESS.md`](docs/engineering/RELEASE_PROCESS.md). Annotated tags only (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`), matching `[workspace.package].version` in `Cargo.toml`, on a merged `main` commit.
+- **SDD & Documentation Skills:** Use `.agents/skills/sdd-workflow/` for spec-driven design, planning, and gated execution, and route post-implementation documentation sync (`CHANGELOG.md`, `README.md`, ADRs, `MVP_TASK_PLAN.md`) through [`.agents/skills/proxlyn-doc-maintainer/SKILL.md`](.agents/skills/proxlyn-doc-maintainer/SKILL.md).
+- **Local Knowledge Graph:** `graphify-out/` is local-only and gitignored (see [`.agents/rules/graphify.md`](.agents/rules/graphify.md)). Consult it when present and refresh locally with `graphify update .` after code edits.
 
-## 5. Local Knowledge Graph & Documentation Sync
+## 5. Operational Boundaries
 
-- **Local-Only Knowledge Graph:** `graphify-out/` is excluded via `.gitignore` and MUST NOT be committed to Git. When `graphify-out/graph.json` is present locally, consult it (`graphify query`, `graphify path`, `graphify explain`) to scope symbol impact before reading whole modules, and refresh it locally with `graphify update .` after code changes.
-- **Documentation Maintenance:** Route post-implementation documentation updates (`CHANGELOG.md`, ADRs, `README.md`, `MVP_TASK_PLAN.md`) through [`.agents/skills/proxlyn-doc-maintainer/SKILL.md`](.agents/skills/proxlyn-doc-maintainer/SKILL.md).
-- **MVP Task Plan:** Follow the wave ordering, file ownership, and verification gates in [`docs/engineering/MVP_TASK_PLAN.md`](docs/engineering/MVP_TASK_PLAN.md).
+### Always do
 
-## 6. Safety and System Boundaries
+- Read relevant ADRs in `docs/architecture/adr/`, `docs/architecture/overview.md`, and `docs/engineering/MVP_TASK_PLAN.md` before proposing architectural changes.
+- Enforce `#![deny(unsafe_code)]` in `crates/proxlyn-core` and apply [`.agents/rules/critical-modules.md`](.agents/rules/critical-modules.md) on driver, Win32 FFI, secrets, and protocol/routing modules.
+- Run formatting, clippy (`-D warnings`), and tests before reporting a task complete.
+- Synchronize documentation and `CHANGELOG.md` (`## [Unreleased]`) in the same PR.
+- Re-read `AGENTS.md` and the active task block immediately after any context compaction.
 
-- Never execute destructive git commands (`git reset --hard`, deleting branches not owned by the agent).
-- Never install kernel drivers, modify system network adapters, or run elevated administrative commands without explicit owner authorization.
-- Never commit secrets, tokens, or private credentials.
-- Never write robotic transcripts, AI prompts, internal tool names, or reasoning logs into commit messages, PR descriptions, or public repository markdown files.
+### Ask first
 
-## 7. Architectural References
+- Modifying `driver/ProxlynDrv/shared_abi.h`, WFP callout layers, public crate APIs, CLI flags, or config schemas.
+- Adding new Cargo dependencies (`deny.toml` compliance) or changing `.github/workflows/*.yml`.
+- Deviating from an accepted ADR in `docs/architecture/adr/`.
+- Installing kernel drivers, modifying system network adapters, running elevated administrative commands, pushing release tags, or publishing GitHub Releases.
+
+### Never do
+
+- Commit directly to `main`, force-push shared history, or run destructive git commands (`git reset --hard`, deleting branches not owned by the active task).
+- Commit secrets, tokens, `.env` files, build artifacts, or anything under `graphify-out/`.
+- Delete or weaken a failing test or disable lints/warnings to make CI pass.
+- Edit or delete accepted ADRs in place (supersede with a new `ADR-NNNN-*.md` instead) or delete/move pushed release tags (SemVer §3).
+- Start coding before approval of the spec/plan gate on medium or large changes.
+- Write robotic transcripts, prompts, internal tool names, or reasoning logs into commit messages, PR descriptions, or public repository markdown files.
+
+## 6. Architectural & Engineering References
 
 - Architecture Overview: [`docs/architecture/overview.md`](docs/architecture/overview.md)
 - Architectural Decision Records: [`docs/architecture/adr/`](docs/architecture/adr/)
-- CI/CD Specifications: [`docs/engineering/CI_CD.md`](docs/engineering/CI_CD.md)
-- Release Process & SemVer Policy: [`docs/engineering/RELEASE_PROCESS.md`](docs/engineering/RELEASE_PROCESS.md), [`.agents/rules/semver-tagging.md`](.agents/rules/semver-tagging.md)
-- Testing Policy: [`docs/engineering/TESTING.md`](docs/engineering/TESTING.md)
+- Feature Specifications: [`docs/specs/README.md`](docs/specs/README.md)
 - MVP Task Plan: [`docs/engineering/MVP_TASK_PLAN.md`](docs/engineering/MVP_TASK_PLAN.md)
+- Engineering Policies: [`GIT_STRATEGY.md`](docs/engineering/GIT_STRATEGY.md), [`DEVELOPMENT_WORKFLOW.md`](docs/engineering/DEVELOPMENT_WORKFLOW.md), [`CI_CD.md`](docs/engineering/CI_CD.md), [`TESTING.md`](docs/engineering/TESTING.md), [`RELEASE_PROCESS.md`](docs/engineering/RELEASE_PROCESS.md)
