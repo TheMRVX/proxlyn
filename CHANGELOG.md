@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `--protocol <socks5|http>` flag on `proxlyn-cli test-proxy` (defaulting to `socks5`) exposing `HttpConnectClient` alongside `Socks5Client` with shared password resolution and loopback mock tests (#76).
 - Spec-Driven Development (SDD) workflow skill (`.agents/skills/sdd-workflow/`), slash-command workflows (`.agents/workflows/`), critical-module guardrails (`.agents/rules/critical-modules.md`), and `docs/specs/`, `docs/plans/`, and `docs/archive/tracking/` directories aligned with Proxlyn's existing documentation layout (#74).
 - Automated `Docs CI` GitHub Actions workflow (`.github/workflows/docs-ci.yml`) running `markdownlint-cli2` (`.markdownlint-cli2.jsonc`) and `lychee` link verification (`.lychee.toml`) (#74).
 - `deny.toml` and `cargo-deny` (`licenses`, `bans`, `sources`) verification in `.github/workflows/security.yml` and `.github/workflows/release.yml` (#60).

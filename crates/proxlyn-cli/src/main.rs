@@ -6,8 +6,11 @@ use std::io::{BufRead, IsTerminal};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use clap::{Parser, Subcommand};
-use proxlyn_core::{ProxyClient, ProxyConfig, ProxySecret, Socks5Client, TargetAddr};
+use clap::{Parser, Subcommand, ValueEnum};
+use proxlyn_core::{
+    HttpConnectClient, ProxyClient, ProxyConfig, ProxyProtocol, ProxySecret, Socks5Client,
+    TargetAddr,
+};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use zeroize::Zeroizing;
@@ -19,6 +22,24 @@ use zeroize::Zeroizing;
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+}
+
+/// Supported upstream proxy protocols for the CLI.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum CliProtocol {
+    /// Upstream SOCKS5 proxy (RFC 1928 / RFC 1929)
+    Socks5,
+    /// Upstream HTTP CONNECT proxy (RFC 9110 / RFC 9112)
+    Http,
+}
+
+impl From<CliProtocol> for ProxyProtocol {
+    fn from(value: CliProtocol) -> Self {
+        match value {
+            CliProtocol::Socks5 => ProxyProtocol::Socks5,
+            CliProtocol::Http => ProxyProtocol::HttpConnect,
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -36,7 +57,11 @@ enum Commands {
         #[arg(long, short)]
         target: String,
 
-        /// Optional username for SOCKS5 authentication
+        /// Upstream proxy protocol (socks5 or http)
+        #[arg(long, value_enum, default_value_t = CliProtocol::Socks5)]
+        protocol: CliProtocol,
+
+        /// Optional username for proxy authentication (SOCKS5 or HTTP CONNECT Basic)
         #[arg(long)]
         username: Option<String>,
 
@@ -64,6 +89,7 @@ async fn main() -> ExitCode {
         Commands::TestProxy {
             proxy,
             target,
+            protocol,
             username,
             password_stdin,
             timeout_secs,
@@ -77,7 +103,16 @@ async fn main() -> ExitCode {
                     }
                 };
 
-            match run_test_proxy(proxy, target, username, effective_password, timeout_secs).await {
+            match run_test_proxy(
+                proxy,
+                target,
+                protocol.into(),
+                username,
+                effective_password,
+                timeout_secs,
+            )
+            .await
+            {
                 Ok(latency) => {
                     println!("[SUCCESS] Upstream proxy verification succeeded.");
                     println!(
@@ -186,6 +221,7 @@ where
 async fn run_test_proxy(
     proxy_str: String,
     target_str: String,
+    protocol: ProxyProtocol,
     username: Option<String>,
     password: Option<ProxySecret>,
     timeout_secs: u64,
@@ -203,7 +239,6 @@ async fn run_test_proxy(
         _ => ProxyConfig::anonymous(proxy_addr.clone()),
     };
 
-    let client = Socks5Client::new(config);
     let connect_target = proxy_addr.to_string();
 
     let start = Instant::now();
@@ -212,10 +247,22 @@ async fn run_test_proxy(
             .await
             .map_err(|e| format!("Failed to connect to proxy at {connect_target}: {e}"))?;
 
-        client
-            .handshake(&mut stream, &target_addr)
-            .await
-            .map_err(|e| format!("SOCKS5 handshake failed: {e}"))?;
+        match protocol {
+            ProxyProtocol::Socks5 => {
+                let client = Socks5Client::new(config);
+                client
+                    .handshake(&mut stream, &target_addr)
+                    .await
+                    .map_err(|e| format!("{protocol} handshake failed: {e}"))?;
+            }
+            ProxyProtocol::HttpConnect => {
+                let client = HttpConnectClient::new(config);
+                client
+                    .handshake(&mut stream, &target_addr)
+                    .await
+                    .map_err(|e| format!("{protocol} handshake failed: {e}"))?;
+            }
+        }
 
         Ok::<(), String>(())
     };
@@ -376,6 +423,263 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pass, Some(ProxySecret::new("prompt_secret")));
+    }
+
+    #[test]
+    fn test_cli_parse_test_proxy_defaults_to_socks5() {
+        let cli = Cli::try_parse_from([
+            "proxlyn",
+            "test-proxy",
+            "--proxy",
+            "127.0.0.1:1080",
+            "--target",
+            "example.com:443",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::TestProxy { protocol, .. } => {
+                assert_eq!(protocol, CliProtocol::Socks5);
+                assert_eq!(ProxyProtocol::from(protocol), ProxyProtocol::Socks5);
+            }
+            Commands::Version => panic!("Expected TestProxy command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parse_test_proxy_protocol_socks5() {
+        let cli = Cli::try_parse_from([
+            "proxlyn",
+            "test-proxy",
+            "--protocol",
+            "socks5",
+            "--proxy",
+            "127.0.0.1:1080",
+            "--target",
+            "example.com:443",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::TestProxy { protocol, .. } => {
+                assert_eq!(protocol, CliProtocol::Socks5);
+            }
+            Commands::Version => panic!("Expected TestProxy command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parse_test_proxy_protocol_http() {
+        let cli = Cli::try_parse_from([
+            "proxlyn",
+            "test-proxy",
+            "--protocol",
+            "http",
+            "--proxy",
+            "127.0.0.1:8080",
+            "--target",
+            "example.com:443",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::TestProxy { protocol, .. } => {
+                assert_eq!(protocol, CliProtocol::Http);
+                assert_eq!(ProxyProtocol::from(protocol), ProxyProtocol::HttpConnect);
+            }
+            Commands::Version => panic!("Expected TestProxy command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parse_test_proxy_rejects_invalid_protocol() {
+        let ftp = Cli::try_parse_from([
+            "proxlyn",
+            "test-proxy",
+            "--protocol",
+            "ftp",
+            "--proxy",
+            "127.0.0.1:8080",
+            "--target",
+            "example.com:443",
+        ]);
+        assert!(ftp.is_err());
+
+        let https = Cli::try_parse_from([
+            "proxlyn",
+            "test-proxy",
+            "--protocol",
+            "https",
+            "--proxy",
+            "127.0.0.1:8080",
+            "--target",
+            "example.com:443",
+        ]);
+        assert!(https.is_err());
+    }
+
+    fn read_http_request_blocking(stream: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+
+        let mut buf = Vec::new();
+        let mut single = [0u8; 1];
+        loop {
+            stream.read_exact(&mut single).unwrap();
+            buf.push(single[0]);
+            if buf.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        String::from_utf8(buf).unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_run_test_proxy_http_connect_anonymous_success() {
+        use std::io::Write;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_addr = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let request = read_http_request_blocking(&mut stream);
+            assert!(request.starts_with("CONNECT example.com:443 HTTP/1.1\r\n"));
+            assert!(!request.contains("Proxy-Authorization"));
+            stream
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .unwrap();
+            stream.flush().unwrap();
+        });
+
+        let res = run_test_proxy(
+            proxy_addr.to_string(),
+            "example.com:443".to_string(),
+            ProxyProtocol::HttpConnect,
+            None,
+            None,
+            5,
+        )
+        .await;
+        assert!(res.is_ok(), "Expected success, got: {res:?}");
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_run_test_proxy_http_connect_basic_auth_success() {
+        use std::io::Write;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_addr = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let request = read_http_request_blocking(&mut stream);
+            assert!(request.starts_with("CONNECT 10.0.0.1:8080 HTTP/1.1\r\n"));
+            assert!(request.contains("Proxy-Authorization: Basic YWxpY2U6c2VjcmV0MTIz\r\n"));
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+            stream.flush().unwrap();
+        });
+
+        let res = run_test_proxy(
+            proxy_addr.to_string(),
+            "10.0.0.1:8080".to_string(),
+            ProxyProtocol::HttpConnect,
+            Some("alice".to_string()),
+            Some(ProxySecret::new("secret123")),
+            5,
+        )
+        .await;
+        assert!(res.is_ok(), "Expected success, got: {res:?}");
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_run_test_proxy_http_connect_auth_failure_407() {
+        use std::io::Write;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_addr = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let _request = read_http_request_blocking(&mut stream);
+            stream
+                .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+                .unwrap();
+            stream.flush().unwrap();
+        });
+
+        let err = run_test_proxy(
+            proxy_addr.to_string(),
+            "example.com:443".to_string(),
+            ProxyProtocol::HttpConnect,
+            Some("alice".to_string()),
+            Some(ProxySecret::new("wrong")),
+            5,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.contains("HTTP CONNECT handshake failed"),
+            "Unexpected error message: {err}"
+        );
+        assert!(err.contains("407"), "Unexpected error message: {err}");
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_run_test_proxy_socks5_anonymous_success() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_addr = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+
+            // Greeting: VER=5, NMETHODS=1, METHOD=NO_AUTH(0)
+            let mut greeting = [0u8; 3];
+            stream.read_exact(&mut greeting).unwrap();
+            assert_eq!(greeting, [0x05, 0x01, 0x00]);
+            stream.write_all(&[0x05, 0x00]).unwrap();
+            stream.flush().unwrap();
+
+            // CONNECT request for IPv4 203.0.113.10:80
+            let mut req = [0u8; 10];
+            stream.read_exact(&mut req).unwrap();
+            assert_eq!(req[0..4], [0x05, 0x01, 0x00, 0x01]);
+            assert_eq!(req[4..8], [203, 0, 113, 10]);
+            assert_eq!(u16::from_be_bytes([req[8], req[9]]), 80);
+
+            stream
+                .write_all(&[0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 80])
+                .unwrap();
+            stream.flush().unwrap();
+        });
+
+        let res = run_test_proxy(
+            proxy_addr.to_string(),
+            "203.0.113.10:80".to_string(),
+            ProxyProtocol::Socks5,
+            None,
+            None,
+            5,
+        )
+        .await;
+        assert!(res.is_ok(), "Expected success, got: {res:?}");
+        server.join().unwrap();
     }
 
     #[test]
