@@ -10,7 +10,7 @@ All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-
 
 - **Milestone 1 (Completed):** Workspace layout (`proxlyn-core`, `proxlyn-cli`), `TargetAddr`, `ProxyError`, `ProxyConfig`, `ProxySecret` (zero-on-drop + redacted `Debug`), RFC 1928/1929 `Socks5Client`, interactive/stdin CLI auth, and deterministic mock SOCKS5 integration tests.
 - **Milestone 2 (Completed):** Deterministic sequential `RuleEngine`, `DestinationIdentity` (`IntentionalIp` vs `MissingHostname`), `HostnameObservation` trust boundaries, `ApplicationIdentity`, `ProxyRegistry`, atomic config validation, and `decide_proxy_failure`.
-- **Open Tracked Issue:** [`#33`](https://github.com/TheMRVX/proxlyn/issues/33) — Persistent Windows Credential Manager & DPAPI secret store (Milestone 6).
+- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), `TASK-M4-01` ([`#38`](https://github.com/TheMRVX/proxlyn/issues/38)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), and `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)) have since been completed (see Section 3).
 
 ---
 
@@ -100,8 +100,8 @@ flowchart TD
   - Cover: anonymous `CONNECT` IPv4/IPv6/domain `200 Connection Established`, Basic auth success, `407 Proxy Authentication Required`, `403 Forbidden`, `502 Bad Gateway`, truncated/oversized header rejection, and trailing body/pipelined bytes preservation after `\r\n\r\n`.
 - **Verification:** `cargo test --workspace --locked`.
 
-#### `TASK-M3-03`: Support `--protocol socks5|http` in `proxlyn-cli test-proxy`
-- **Status:** `TODO`
+#### `TASK-M3-03` (**Issue [`#76`](https://github.com/TheMRVX/proxlyn/issues/76)**): Support `--protocol socks5|http` in `proxlyn-cli test-proxy`
+- **Status:** `DONE` (Implemented in Issue [`#76`](https://github.com/TheMRVX/proxlyn/issues/76))
 - **Issue Template:** `feat(cli): add HTTP CONNECT protocol support to test-proxy command`
 - **Labels:** `type:feature`, `area:core`, `priority:p1`
 - **Depends On:** `TASK-M3-01`, `TASK-M3-02`

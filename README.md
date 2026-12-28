@@ -18,14 +18,14 @@
 Proxlyn aims to send the TCP traffic of selected Windows applications through upstream SOCKS5 / HTTP CONNECT proxies, using the Windows Filtering Platform (WFP) and ordered rules, without a virtual TUN adapter.
 
 > [!IMPORTANT]
-> **Proxlyn cannot route any application's traffic yet.** Today it can verify an upstream SOCKS5 proxy and provides the libraries that will power the router. Use it only on systems you own or are authorized to administer.
+> **Proxlyn cannot route any application's traffic yet.** Today it can verify upstream SOCKS5 and HTTP CONNECT proxies and provides the libraries that will power the router. Use it only on systems you own or are authorized to administer.
 
 ## Status
 
 | Component | State |
 | --- | --- |
 | SOCKS5 client (`RFC 1928` / `RFC 1929`) and `test-proxy` CLI | Working, tested in CI |
-| HTTP CONNECT client (`RFC 9110` / `RFC 9112`) | Library only (`proxlyn-core`); not yet exposed in the CLI |
+| HTTP CONNECT client (`RFC 9110` / `RFC 9112`) | Working, tested in CI (`proxlyn-core` and `test-proxy --protocol http`) |
 | Rule engine (application, IP/CIDR, domain, port; first match wins) | Library API only; no config-file format or loader yet |
 | Credential storage (Credential Manager and DPAPI backends) | Working (library) |
 | WFP redirect context / IOCTL wrappers | Working (library) |
@@ -44,7 +44,7 @@ Proxlyn aims to send the TCP traffic of selected Windows applications through up
 
 ## Quick start
 
-`test-proxy` currently speaks **SOCKS5 only**. It exits with `0` on success and `1` on failure.
+`test-proxy` supports **SOCKS5** (default, `--protocol socks5`) and **HTTP CONNECT** (`--protocol http`). It exits with `0` on success and `1` on failure.
 
 ### Option A: release binary
 
@@ -54,6 +54,7 @@ Download the Windows x64 zip and `SHA256SUMS.txt` from [GitHub Releases](https:/
 Get-FileHash .\proxlyn-<version>-windows-x64.zip -Algorithm SHA256   # compare with SHA256SUMS.txt
 
 .\proxlyn-cli.exe test-proxy --proxy 127.0.0.1:1080 --target example.com:443
+.\proxlyn-cli.exe test-proxy --protocol http --proxy 127.0.0.1:8080 --target example.com:443
 ```
 
 ### Option B: from source
