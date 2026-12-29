@@ -3,27 +3,22 @@ name: Docs CI
 on:
   push:
     branches: [main]
-    paths:
-      - "**/*.md"
-      - ".markdownlint-cli2.jsonc"
-      - ".lychee.toml"
-      - ".github/workflows/docs-ci.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "**/*.md"
-      - ".markdownlint-cli2.jsonc"
-      - ".lychee.toml"
-      - ".github/workflows/docs-ci.yml"
   workflow_dispatch:
+
+concurrency:
+  group: docs-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
   docs-check:
-    name: Markdown Lint & Link Verification
+    name: docs-check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

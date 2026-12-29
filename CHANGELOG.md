@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Modernized GitHub Actions workflows with `concurrency` cancellation and `timeout-minutes` across `ci.yml`, `security.yml`, `driver-wdk.yml`, `docs-ci.yml`, and `release.yml`, made `Docs CI / docs-check` run unconditionally on every PR/push to `main`, expanded `Metadata & Validation` required workflow/runbook checks, added idempotent `Release / Sync Version Metadata to main` PR automation, and updated `docs/engineering/CI_CD.md` (#97).
+
 ## [1.0.0] - 2026-12-29
 
 ### Added
