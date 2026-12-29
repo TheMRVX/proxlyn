@@ -10,7 +10,7 @@ All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-
 
 - **Milestone 1 (Completed):** Workspace layout (`proxlyn-core`, `proxlyn-cli`), `TargetAddr`, `ProxyError`, `ProxyConfig`, `ProxySecret` (zero-on-drop + redacted `Debug`), RFC 1928/1929 `Socks5Client`, interactive/stdin CLI auth, and deterministic mock SOCKS5 integration tests.
 - **Milestone 2 (Completed):** Deterministic sequential `RuleEngine`, `DestinationIdentity` (`IntentionalIp` vs `MissingHostname`), `HostnameObservation` trust boundaries, `ApplicationIdentity`, `ProxyRegistry`, atomic config validation, and `decide_proxy_failure`.
-- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), Milestone 4 (`TASK-M4-01` [`#38`](https://github.com/TheMRVX/proxlyn/issues/38), `TASK-M4-02` [`#78`](https://github.com/TheMRVX/proxlyn/issues/78), `TASK-M4-03` [`#80`](https://github.com/TheMRVX/proxlyn/issues/80)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)), and `TASK-M6-02` ([`#82`](https://github.com/TheMRVX/proxlyn/issues/82)) have since been completed (see Section 3).
+- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), Milestone 4 (`TASK-M4-01` [`#38`](https://github.com/TheMRVX/proxlyn/issues/38), `TASK-M4-02` [`#78`](https://github.com/TheMRVX/proxlyn/issues/78), `TASK-M4-03` [`#80`](https://github.com/TheMRVX/proxlyn/issues/80)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)), `TASK-M6-02` ([`#82`](https://github.com/TheMRVX/proxlyn/issues/82)), and `TASK-M6-03` ([`#84`](https://github.com/TheMRVX/proxlyn/issues/84)) have since been completed (see Section 3).
 
 ---
 
@@ -257,8 +257,8 @@ flowchart TD
   - Compile parsed config through `RuleEngine::validate_configuration` and `set_rules` / `set_policy` for atomic zero-downtime policy reload.
 - **Verification:** Unit + integration tests covering valid profiles, invalid CIDR/port/dangling-proxy rejections, and rejection of plaintext password keys in config files.
 
-#### `TASK-M6-03`: Implement Headless Windows Service Runner (`proxlyn-service`) & Named Pipe IPC
-- **Status:** `TODO`
+#### `TASK-M6-03` (**Issue [`#84`](https://github.com/TheMRVX/proxlyn/issues/84)**): Implement Headless Windows Service Runner (`proxlyn-service`) & Named Pipe IPC
+- **Status:** `DONE` (Implemented in `crates/proxlyn-service/`, Issue [`#84`](https://github.com/TheMRVX/proxlyn/issues/84))
 - **Issue Template:** `feat(service): implement Windows Service runner, BFE filter manager, and Named Pipe IPC`
 - **Labels:** `type:feature`, `area:windows`, `priority:p0`
 - **Depends On:** `TASK-M4-02`, `TASK-M6-01`, `TASK-M6-02`

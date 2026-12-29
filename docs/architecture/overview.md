@@ -68,6 +68,11 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 - Supports optional dual-bind (`127.0.0.1` and `[::1]`), `Semaphore`-bounded concurrency, graceful shutdown, short-locked `std::sync::RwLock<RuleEngine>` atomic reloads, pre-connect `TcpSocket` WFP redirect-record tagging via `RedirectRuntime`, pluggable `DestinationResolver`, fixed 16 KiB per-direction relay buffers with activity-resetting idle timeout, and fail-closed rejection when redirect metadata is absent.
 - Includes `DnsCorrelator` (RFC 2544 `198.18.0.0/15` synthetic carrier IP allocator with bounded LRU + TTL eviction implementing `DestinationResolver`) and `DnsProxyServer` (compact RFC 1035 loopback UDP responder) to correlate domain rules and forward `TargetAddr::Domain` upstream ([DNS spec](../specs/dns-synthetic-ip-spec.md)).
 
+### Proxlyn Service (`crates/proxlyn-service`)
+- Headless Windows Service runner (`proxlyn-service.exe`) supporting Windows SCM (`StartServiceCtrlDispatcherW`, `RegisterServiceCtrlHandlerExW`, `SetServiceStatus`) and foreground `--console` mode (with `--mock-wfp` for non-elevated/driverless testing) ([service spec](../specs/windows-service-spec.md)).
+- Orchestrates `LoopbackRouter`, optional `DnsProxyServer` / `DnsCorrelator`, `ServiceCredentialResolver` (`proxlyn-secrets` Credential Manager backend), dynamic BFE filter lifecycle (`FWPM_SESSION_FLAG_DYNAMIC` fail-open session), `\\.\ProxlynDrv` IOCTL/watchdog heartbeat channel matching `driver/ProxlynDrv/shared_abi.h`, and rollback on startup failure.
+- Exposes a DACL-hardened Named Pipe control IPC server (`\\.\pipe\proxlyn`, default SDDL `D:P(A;;GA;;;SY)(A;;GA;;;BA)`) with bounded 64 KiB length-prefixed TOML frames for `Ping`, `Status`, `Reload`, and `Telemetry`.
+
 ### Proxlyn CLI (`crates/proxlyn-cli`)
 - Lightweight command-line utility for manual verification, proxy diagnostics, and automated testing fixtures.
 - Interacts with `proxlyn-core` directly to validate proxy handshakes without requiring a GUI.
