@@ -30,7 +30,8 @@ Proxlyn aims to send the TCP traffic of selected Windows applications through up
 | Credential storage (Credential Manager and DPAPI backends) | Working (library) |
 | WFP redirect context / IOCTL wrappers | Working (library) |
 | Kernel callout driver (`ProxlynDrv.sys`) | Scaffold; does not redirect traffic; no signed build published |
-| Transparent redirection, loopback router, Windows service | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
+| Local loopback router & bidirectional TCP relay (`proxlyn-router`) | Working, tested in CI with mock runtime (no kernel driver required) |
+| Transparent redirection, DNS synthetic IP mapping, Windows service | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
 
 ## Limitations
 
@@ -110,6 +111,7 @@ cargo build --release --workspace --locked
 | Path | Description |
 | --- | --- |
 | [`crates/proxlyn-core/`](crates/proxlyn-core/) | SOCKS5 and HTTP CONNECT clients, `RuleEngine`, `ProxySecret` (`#![deny(unsafe_code)]`) |
+| [`crates/proxlyn-router/`](crates/proxlyn-router/) | Local loopback TCP router and bidirectional relay (`#![deny(unsafe_code)]`) |
 | [`crates/proxlyn-cli/`](crates/proxlyn-cli/) | Diagnostic CLI (binary: `proxlyn-cli.exe`) |
 | [`crates/proxlyn-secrets/`](crates/proxlyn-secrets/) | Credential Manager and DPAPI backends |
 | [`crates/proxlyn-windows/`](crates/proxlyn-windows/) | Winsock WFP redirect context and IOCTL wrappers |

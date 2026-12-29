@@ -98,6 +98,8 @@ impl fmt::Display for ProxyProtocol {
 /// Upstream proxy server configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProxyConfig {
+    /// Upstream proxy protocol (defaults to [`ProxyProtocol::Socks5`]).
+    pub protocol: ProxyProtocol,
     /// Proxy server host address and port.
     pub server_addr: TargetAddr,
     /// Authentication credentials.
@@ -105,27 +107,50 @@ pub struct ProxyConfig {
 }
 
 impl ProxyConfig {
-    /// Creates a new anonymous proxy configuration.
+    /// Creates a new anonymous SOCKS5 proxy configuration.
     pub fn anonymous(server_addr: TargetAddr) -> Self {
+        Self::anonymous_with_protocol(ProxyProtocol::Socks5, server_addr)
+    }
+
+    /// Creates a new anonymous proxy configuration for the specified protocol.
+    pub fn anonymous_with_protocol(protocol: ProxyProtocol, server_addr: TargetAddr) -> Self {
         Self {
+            protocol,
             server_addr,
             auth: ProxyAuth::None,
         }
     }
 
-    /// Creates a new proxy configuration with username/password authentication.
+    /// Creates a new SOCKS5 proxy configuration with username/password authentication.
     pub fn with_auth(
         server_addr: TargetAddr,
         username: impl Into<String>,
         password: impl Into<ProxySecret>,
     ) -> Self {
+        Self::with_auth_and_protocol(ProxyProtocol::Socks5, server_addr, username, password)
+    }
+
+    /// Creates a new proxy configuration with username/password authentication for the specified protocol.
+    pub fn with_auth_and_protocol(
+        protocol: ProxyProtocol,
+        server_addr: TargetAddr,
+        username: impl Into<String>,
+        password: impl Into<ProxySecret>,
+    ) -> Self {
         Self {
+            protocol,
             server_addr,
             auth: ProxyAuth::UsernamePassword {
                 username: username.into(),
                 password: password.into(),
             },
         }
+    }
+
+    /// Sets the upstream proxy protocol and returns the updated configuration.
+    pub fn with_protocol(mut self, protocol: ProxyProtocol) -> Self {
+        self.protocol = protocol;
+        self
     }
 }
 

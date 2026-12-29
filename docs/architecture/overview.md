@@ -62,6 +62,10 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
   - Target destination port or port ranges.
   - Action types: `Direct`, `Proxy`, or `Block`.
 
+### Proxlyn Router (`crates/proxlyn-router`)
+- `#![deny(unsafe_code)]` local loopback TCP router and bidirectional async relay bridging `proxlyn-core` and `proxlyn-windows` ([technical spec](../specs/loopback-router-technical-spec.md)).
+- Supports optional dual-bind (`127.0.0.1` and `[::1]`), `Semaphore`-bounded concurrency, graceful shutdown, short-locked `std::sync::RwLock<RuleEngine>` atomic reloads, pre-connect `TcpSocket` WFP redirect-record tagging via `RedirectRuntime`, pluggable `DestinationResolver` (seam for DNS correlation), fixed 16 KiB per-direction relay buffers with activity-resetting idle timeout, and fail-closed rejection when redirect metadata is absent.
+
 ### Proxlyn CLI (`crates/proxlyn-cli`)
 - Lightweight command-line utility for manual verification, proxy diagnostics, and automated testing fixtures.
 - Interacts with `proxlyn-core` directly to validate proxy handshakes without requiring a GUI.
@@ -77,6 +81,7 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 - [ADR-0001: Native Rust and Win32 Architecture Selection](adr/ADR-0001-native-architecture-selection.md)
 - [ADR-0002: Dual-Component WFP Interception, Original Destination Recovery, and Loop Prevention](adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md)
 - [ADR-0003: Command-Line and Configuration Credential Protection](adr/ADR-0003-cli-and-configuration-credential-protection.md)
+- [ADR-0004: Loopback Router Runtime, Pre-Connect Socket Tagging, and Single-Source Proxy Registry](adr/ADR-0004-loopback-router-runtime-and-socket-tagging.md)
 
 ### Desktop Management Console (Phase 3)
 - Native Windows UI (Win32 or lightweight WPF/C# decoupled via IPC) for configuration management, connection monitoring, and rule editing.

@@ -995,6 +995,16 @@ impl RuleEngine {
         &self.policy
     }
 
+    /// Returns a reference to the engine's proxy registry.
+    pub fn proxy_registry(&self) -> &ProxyRegistry {
+        &self.proxy_registry
+    }
+
+    /// Looks up a registered upstream proxy configuration by ID.
+    pub fn get_proxy(&self, id: u32) -> Option<&ProxyConfig> {
+        self.proxy_registry.get(id)
+    }
+
     /// Evaluates the deterministic proxy failure decision for a failed upstream proxy.
     ///
     /// # Safety and Policy Adherence
@@ -1109,6 +1119,46 @@ mod tests {
 
     fn dummy_proxy() -> ProxyConfig {
         ProxyConfig::anonymous("127.0.0.1:1080".parse().unwrap())
+    }
+
+    #[test]
+    fn test_proxy_config_protocol_and_engine_getters() {
+        use crate::protocol::ProxyProtocol;
+        use crate::TargetAddr;
+
+        let socks_addr: TargetAddr = "127.0.0.1:1080".parse().unwrap();
+        let http_addr: TargetAddr = "127.0.0.1:8080".parse().unwrap();
+
+        let default_anon = ProxyConfig::anonymous(socks_addr.clone());
+        assert_eq!(default_anon.protocol, ProxyProtocol::Socks5);
+
+        let default_auth = ProxyConfig::with_auth(socks_addr.clone(), "alice", "secret");
+        assert_eq!(default_auth.protocol, ProxyProtocol::Socks5);
+
+        let http_anon =
+            ProxyConfig::anonymous_with_protocol(ProxyProtocol::HttpConnect, http_addr.clone());
+        assert_eq!(http_anon.protocol, ProxyProtocol::HttpConnect);
+
+        let http_via_builder =
+            ProxyConfig::anonymous(http_addr.clone()).with_protocol(ProxyProtocol::HttpConnect);
+        assert_eq!(http_via_builder, http_anon);
+
+        let http_auth = ProxyConfig::with_auth_and_protocol(
+            ProxyProtocol::HttpConnect,
+            http_addr.clone(),
+            "bob",
+            "pass",
+        );
+        assert_eq!(http_auth.protocol, ProxyProtocol::HttpConnect);
+
+        let mut engine = RuleEngine::new(RuleAction::Direct);
+        engine.register_proxy(1, default_anon.clone());
+        engine.register_proxy(2, http_auth.clone());
+
+        assert_eq!(engine.proxy_registry().count(), 2);
+        assert_eq!(engine.get_proxy(1), Some(&default_anon));
+        assert_eq!(engine.get_proxy(2), Some(&http_auth));
+        assert_eq!(engine.get_proxy(99), None);
     }
 
     #[test]

@@ -1,0 +1,20 @@
+[package]
+name = "proxlyn-router"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Local loopback TCP router and bidirectional relay for Proxlyn"
+
+[dependencies]
+proxlyn-core = { path = "../proxlyn-core" }
+proxlyn-windows = { path = "../proxlyn-windows" }
+tokio = { version = "1.44", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
+thiserror = "2.0"
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1.44", features = ["full"] }
