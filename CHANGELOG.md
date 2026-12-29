@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `proxlyn-router` crate (`#![deny(unsafe_code)]`) implementing `LoopbackRouter`, `RedirectRuntime` (`WfpRedirectRuntime` pre-connect `TcpSocket` tagging on Windows), `DestinationResolver` extension seam, `relay_bidirectional` (fixed 16 KiB per-direction buffers, half-close, activity-resetting idle timeout), bounded concurrency, graceful shutdown, and atomic `RwLock<RuleEngine>` reloads with Tier 1/Tier 2 deterministic loopback tests (`AC-001`–`AC-015`) (#78).
+- `ProxyConfig::protocol` (defaulting to `ProxyProtocol::Socks5` for backward compatibility) with protocol-aware constructors and `RuleEngine::proxy_registry()` / `get_proxy()` getters in `proxlyn-core` (#78).
+- `ADR-0004` and loopback router product/technical specifications under `docs/specs/` (#78).
 - `--protocol <socks5|http>` flag on `proxlyn-cli test-proxy` (defaulting to `socks5`) exposing `HttpConnectClient` alongside `Socks5Client` with shared password resolution and loopback mock tests (#76).
 - Spec-Driven Development (SDD) workflow skill (`.agents/skills/sdd-workflow/`), slash-command workflows (`.agents/workflows/`), critical-module guardrails (`.agents/rules/critical-modules.md`), and `docs/specs/`, `docs/plans/`, and `docs/archive/tracking/` directories aligned with Proxlyn's existing documentation layout (#74).
 - Automated `Docs CI` GitHub Actions workflow (`.github/workflows/docs-ci.yml`) running `markdownlint-cli2` (`.markdownlint-cli2.jsonc`) and `lychee` link verification (`.lychee.toml`) (#74).

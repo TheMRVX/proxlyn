@@ -10,7 +10,7 @@ All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-
 
 - **Milestone 1 (Completed):** Workspace layout (`proxlyn-core`, `proxlyn-cli`), `TargetAddr`, `ProxyError`, `ProxyConfig`, `ProxySecret` (zero-on-drop + redacted `Debug`), RFC 1928/1929 `Socks5Client`, interactive/stdin CLI auth, and deterministic mock SOCKS5 integration tests.
 - **Milestone 2 (Completed):** Deterministic sequential `RuleEngine`, `DestinationIdentity` (`IntentionalIp` vs `MissingHostname`), `HostnameObservation` trust boundaries, `ApplicationIdentity`, `ProxyRegistry`, atomic config validation, and `decide_proxy_failure`.
-- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), `TASK-M4-01` ([`#38`](https://github.com/TheMRVX/proxlyn/issues/38)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), and `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)) have since been completed (see Section 3).
+- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), `TASK-M4-01` ([`#38`](https://github.com/TheMRVX/proxlyn/issues/38)), `TASK-M4-02` ([`#78`](https://github.com/TheMRVX/proxlyn/issues/78)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), and `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)) have since been completed (see Section 3).
 
 ---
 
@@ -135,8 +135,8 @@ flowchart TD
   - Isolate all `unsafe` blocks inside `crates/proxlyn-windows` with explicit `// SAFETY:` invariants and unit tests for struct layout/size/alignment and `ProxlynRedirectContext` serialization/deserialization.
 - **Verification:** `cargo test -p proxlyn-windows --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 
-#### `TASK-M4-02`: Implement Local Loopback Router & Bidirectional Async TCP Relay
-- **Status:** `TODO`
+#### `TASK-M4-02` (**Issue [`#78`](https://github.com/TheMRVX/proxlyn/issues/78)**): Implement Local Loopback Router & Bidirectional Async TCP Relay
+- **Status:** `DONE` (Implemented in `crates/proxlyn-router/`, Issue [`#78`](https://github.com/TheMRVX/proxlyn/issues/78))
 - **Issue Template:** `feat(proxy): implement local loopback routing server and bidirectional TCP relay`
 - **Labels:** `type:feature`, `area:core`, `priority:p0`
 - **Depends On:** `TASK-M3-01`, `TASK-M4-01`
