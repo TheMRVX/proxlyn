@@ -96,7 +96,7 @@ fn test_abi_layout_field_offsets() {
     assert_eq!(
         offset_of!(ProxlynRedirectContextRaw, flow_id),
         32,
-        "flow_id offset must be 32 (with 4 bytes padding at offset 28)"
+        "flow_id offset must be 32 (matching 8-byte UINT64 RedirectFlags at offset 24)"
     );
 }
 
@@ -105,7 +105,7 @@ fn test_raw_to_safe_conversion_ipv4() {
     let pid = 4321u32;
     let ipv4 = Ipv4Addr::new(93, 184, 216, 34);
     let port = 443u16;
-    let flags = 0x0000_0001u32;
+    let flags = 0x0000_0100_0000_0001u64;
     let flow = 0x1122_3344_5566_7788u64;
 
     let raw = ProxlynRedirectContextRaw::new_v4(pid, ipv4, port, flags, flow);
@@ -159,7 +159,7 @@ fn test_raw_to_safe_conversion_ipv6() {
         0x2001, 0x0db8, 0x85a3, 0x0000, 0x0000, 0x8a2e, 0x0370, 0x7334,
     );
     let port = 8080u16;
-    let flags = 0x0000_0002u32;
+    let flags = 0x0000_0200_0000_0002u64;
     let flow = 0xaabb_ccdd_eeff_0011u64;
 
     let raw = ProxlynRedirectContextRaw::new_v6(pid, ipv6, port, flags, flow);

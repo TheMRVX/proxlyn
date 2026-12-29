@@ -128,6 +128,8 @@ ProxlynRegisterCallouts(
     PDEVICE_OBJECT wdmDevice = NULL;
     FWPS_CALLOUT1 calloutV4;
     FWPS_CALLOUT1 calloutV6;
+    FWPS_CALLOUT1 flowCalloutV4;
+    FWPS_CALLOUT1 flowCalloutV6;
 
     if (devContext == NULL || devContext->WdfDevice == NULL) {
         return STATUS_INVALID_PARAMETER;
@@ -187,9 +189,52 @@ ProxlynRegisterCallouts(
         return status;
     }
 
+    /* Register IPv4 ALE Flow Established tracking callout (supports flowDeleteFn). */
+    RtlZeroMemory(&flowCalloutV4, sizeof(FWPS_CALLOUT1));
+    flowCalloutV4.calloutKey   = PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V4_GUID;
+    flowCalloutV4.classifyFn   = ProxlynAleFlowEstablishedClassifyV4;
+    flowCalloutV4.notifyFn     = ProxlynAleFlowEstablishedNotifyV4;
+    flowCalloutV4.flowDeleteFn = ProxlynAleFlowEstablishedFlowDeleteV4;
+
+    status = FwpsCalloutRegister1(wdmDevice, &flowCalloutV4, &devContext->FlowCalloutIdV4);
+    if (!NT_SUCCESS(status)) {
+        KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
+            "[ProxlynDrv] FwpsCalloutRegister1 (Flow V4) failed with status 0x%08X\n", status));
+        FwpsCalloutUnregisterById0(devContext->CalloutIdV6);
+        devContext->CalloutIdV6 = 0;
+        FwpsCalloutUnregisterById0(devContext->CalloutIdV4);
+        devContext->CalloutIdV4 = 0;
+        FwpsRedirectHandleDestroy0(devContext->RedirectHandle);
+        devContext->RedirectHandle = NULL;
+        return status;
+    }
+
+    /* Register IPv6 ALE Flow Established tracking callout (supports flowDeleteFn). */
+    RtlZeroMemory(&flowCalloutV6, sizeof(FWPS_CALLOUT1));
+    flowCalloutV6.calloutKey   = PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V6_GUID;
+    flowCalloutV6.classifyFn   = ProxlynAleFlowEstablishedClassifyV6;
+    flowCalloutV6.notifyFn     = ProxlynAleFlowEstablishedNotifyV6;
+    flowCalloutV6.flowDeleteFn = ProxlynAleFlowEstablishedFlowDeleteV6;
+
+    status = FwpsCalloutRegister1(wdmDevice, &flowCalloutV6, &devContext->FlowCalloutIdV6);
+    if (!NT_SUCCESS(status)) {
+        KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
+            "[ProxlynDrv] FwpsCalloutRegister1 (Flow V6) failed with status 0x%08X\n", status));
+        FwpsCalloutUnregisterById0(devContext->FlowCalloutIdV4);
+        devContext->FlowCalloutIdV4 = 0;
+        FwpsCalloutUnregisterById0(devContext->CalloutIdV6);
+        devContext->CalloutIdV6 = 0;
+        FwpsCalloutUnregisterById0(devContext->CalloutIdV4);
+        devContext->CalloutIdV4 = 0;
+        FwpsRedirectHandleDestroy0(devContext->RedirectHandle);
+        devContext->RedirectHandle = NULL;
+        return status;
+    }
+
     KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_INFO_LEVEL,
-        "[ProxlynDrv] Callouts registered successfully (V4 ID: %u, V6 ID: %u)\n",
-        devContext->CalloutIdV4, devContext->CalloutIdV6));
+        "[ProxlynDrv] Callouts registered (Redirect V4=%u V6=%u, Flow V4=%u V6=%u)\n",
+        devContext->CalloutIdV4, devContext->CalloutIdV6,
+        devContext->FlowCalloutIdV4, devContext->FlowCalloutIdV6));
 
     return STATUS_SUCCESS;
 }
@@ -241,8 +286,37 @@ ProxlynUnregisterCallouts(
         }
     }
 
-    /* Destroy redirect handle only after both callouts have unregistered cleanly. */
+    if (devContext->FlowCalloutIdV4 != 0) {
+        status = FwpsCalloutUnregisterById0(devContext->FlowCalloutIdV4);
+        if (NT_SUCCESS(status)) {
+            devContext->FlowCalloutIdV4 = 0;
+        } else {
+            KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
+                "[ProxlynDrv] FwpsCalloutUnregisterById0 (Flow V4 ID: %u) failed with status 0x%08X\n",
+                devContext->FlowCalloutIdV4, status));
+            if (NT_SUCCESS(firstError)) {
+                firstError = status;
+            }
+        }
+    }
+
+    if (devContext->FlowCalloutIdV6 != 0) {
+        status = FwpsCalloutUnregisterById0(devContext->FlowCalloutIdV6);
+        if (NT_SUCCESS(status)) {
+            devContext->FlowCalloutIdV6 = 0;
+        } else {
+            KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
+                "[ProxlynDrv] FwpsCalloutUnregisterById0 (Flow V6 ID: %u) failed with status 0x%08X\n",
+                devContext->FlowCalloutIdV6, status));
+            if (NT_SUCCESS(firstError)) {
+                firstError = status;
+            }
+        }
+    }
+
+    /* Destroy redirect handle only after all four callouts have unregistered cleanly. */
     if (devContext->CalloutIdV4 == 0 && devContext->CalloutIdV6 == 0 &&
+        devContext->FlowCalloutIdV4 == 0 && devContext->FlowCalloutIdV6 == 0 &&
         devContext->RedirectHandle != NULL) {
         FwpsRedirectHandleDestroy0(devContext->RedirectHandle);
         devContext->RedirectHandle = NULL;
@@ -719,8 +793,166 @@ ProxlynAleConnectRedirectNotifyV6(
     return STATUS_SUCCESS;
 }
 
+/* ========================================================================= */
+/* WFP ALE Flow Established Tracking Callouts (Flow-Closure Accounting)      */
+/* ========================================================================= */
+
+/**
+ * ProxlynTrackFlowEstablishedCommon
+ *
+ * Observational helper invoked at FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4/V6.
+ * Associates the non-zero sentinel PROXLYN_TRACKED_FLOW_CONTEXT with flows
+ * previously redirected by Proxlyn so flowDeleteFn pairs
+ * ProxlynWatchdogTryEnterRedirect / ProxlynWatchdogOnRedirectComplete and
+ * ActiveRedirects with zero heap allocations.
+ *
+ * IRQL: <= DISPATCH_LEVEL.
+ */
+static VOID
+ProxlynTrackFlowEstablishedCommon(
+    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
+    _In_ const FWPS_FILTER1* filter,
+    _In_ UINT64 flowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
+)
+{
+    PDEVICE_CONTEXT devContext = g_DeviceContext;
+    HANDLE redirectHandle = NULL;
+    FWPS_CONNECTION_REDIRECT_STATE redirectState;
+    NTSTATUS status;
+
+    if (classifyOut == NULL) {
+        return;
+    }
+
+    /* Always permit; this callout performs flow-lifecycle accounting only. */
+    if ((classifyOut->rights & FWPS_RIGHT_ACTION_WRITE) != 0) {
+        classifyOut->actionType = FWP_ACTION_PERMIT;
+    }
+
+    if (devContext == NULL || inFixedValues == NULL || inMetaValues == NULL || filter == NULL) {
+        return;
+    }
+
+    if (flowContext != 0) {
+        return;
+    }
+
+    if (!FWPS_IS_METADATA_FIELD_PRESENT(inMetaValues, FWPS_METADATA_FIELD_REDIRECT_RECORD_HANDLE) ||
+        !FWPS_IS_METADATA_FIELD_PRESENT(inMetaValues, FWPS_METADATA_FIELD_FLOW_HANDLE)) {
+        return;
+    }
+
+    WdfSpinLockAcquire(devContext->ConfigLock);
+    redirectHandle = devContext->RedirectHandle;
+    WdfSpinLockRelease(devContext->ConfigLock);
+
+    if (redirectHandle == NULL) {
+        return;
+    }
+
+    redirectState = FwpsQueryConnectionRedirectState0(
+        inMetaValues->redirectRecords,
+        redirectHandle,
+        NULL
+    );
+
+    if (redirectState != FWPS_CONNECTION_REDIRECTED_BY_SELF) {
+        return;
+    }
+
+    if (!ProxlynWatchdogTryEnterRedirect(&devContext->Watchdog)) {
+        return;
+    }
+
+    status = FwpsFlowAssociateContext0(
+        inMetaValues->flowHandle,
+        inFixedValues->layerId,
+        filter->action.calloutId,
+        PROXLYN_TRACKED_FLOW_CONTEXT
+    );
+
+    if (!NT_SUCCESS(status)) {
+        ProxlynWatchdogOnRedirectComplete(&devContext->Watchdog);
+        return;
+    }
+
+    InterlockedIncrement(&devContext->ActiveRedirects);
+}
+
 void NTAPI
-ProxlynAleConnectRedirectFlowDeleteV4(
+ProxlynAleFlowEstablishedClassifyV4(
+    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
+    _Inout_opt_ void* layerData,
+    _In_opt_ const void* classifyContext,
+    _In_ const FWPS_FILTER1* filter,
+    _In_ UINT64 flowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
+)
+{
+    UNREFERENCED_PARAMETER(layerData);
+    UNREFERENCED_PARAMETER(classifyContext);
+    ProxlynTrackFlowEstablishedCommon(
+        inFixedValues,
+        inMetaValues,
+        filter,
+        flowContext,
+        classifyOut
+    );
+}
+
+void NTAPI
+ProxlynAleFlowEstablishedClassifyV6(
+    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
+    _Inout_opt_ void* layerData,
+    _In_opt_ const void* classifyContext,
+    _In_ const FWPS_FILTER1* filter,
+    _In_ UINT64 flowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
+)
+{
+    UNREFERENCED_PARAMETER(layerData);
+    UNREFERENCED_PARAMETER(classifyContext);
+    ProxlynTrackFlowEstablishedCommon(
+        inFixedValues,
+        inMetaValues,
+        filter,
+        flowContext,
+        classifyOut
+    );
+}
+
+NTSTATUS NTAPI
+ProxlynAleFlowEstablishedNotifyV4(
+    _In_ FWPS_CALLOUT_NOTIFY_TYPE notifyType,
+    _In_ const GUID* filterKey,
+    _Inout_ FWPS_FILTER1* filter
+)
+{
+    UNREFERENCED_PARAMETER(notifyType);
+    UNREFERENCED_PARAMETER(filterKey);
+    UNREFERENCED_PARAMETER(filter);
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS NTAPI
+ProxlynAleFlowEstablishedNotifyV6(
+    _In_ FWPS_CALLOUT_NOTIFY_TYPE notifyType,
+    _In_ const GUID* filterKey,
+    _Inout_ FWPS_FILTER1* filter
+)
+{
+    UNREFERENCED_PARAMETER(notifyType);
+    UNREFERENCED_PARAMETER(filterKey);
+    UNREFERENCED_PARAMETER(filter);
+    return STATUS_SUCCESS;
+}
+
+void NTAPI
+ProxlynAleFlowEstablishedFlowDeleteV4(
     _In_ UINT16 layerId,
     _In_ UINT32 calloutId,
     _In_ UINT64 flowContext
@@ -729,15 +961,15 @@ ProxlynAleConnectRedirectFlowDeleteV4(
     PDEVICE_CONTEXT devContext = g_DeviceContext;
     UNREFERENCED_PARAMETER(layerId);
     UNREFERENCED_PARAMETER(calloutId);
-    UNREFERENCED_PARAMETER(flowContext);
 
-    if (devContext != NULL) {
+    if (devContext != NULL && flowContext == PROXLYN_TRACKED_FLOW_CONTEXT) {
+        ProxlynWatchdogOnRedirectComplete(&devContext->Watchdog);
         ProxlynDecrementActiveRedirectsSafe(&devContext->ActiveRedirects);
     }
 }
 
 void NTAPI
-ProxlynAleConnectRedirectFlowDeleteV6(
+ProxlynAleFlowEstablishedFlowDeleteV6(
     _In_ UINT16 layerId,
     _In_ UINT32 calloutId,
     _In_ UINT64 flowContext
@@ -746,9 +978,9 @@ ProxlynAleConnectRedirectFlowDeleteV6(
     PDEVICE_CONTEXT devContext = g_DeviceContext;
     UNREFERENCED_PARAMETER(layerId);
     UNREFERENCED_PARAMETER(calloutId);
-    UNREFERENCED_PARAMETER(flowContext);
 
-    if (devContext != NULL) {
+    if (devContext != NULL && flowContext == PROXLYN_TRACKED_FLOW_CONTEXT) {
+        ProxlynWatchdogOnRedirectComplete(&devContext->Watchdog);
         ProxlynDecrementActiveRedirectsSafe(&devContext->ActiveRedirects);
     }
 }

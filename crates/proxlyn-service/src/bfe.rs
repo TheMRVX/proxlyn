@@ -37,6 +37,22 @@ pub const PROXLYN_ALE_CONNECT_REDIRECT_CALLOUT_V6_GUID_BYTES: (u32, u16, u16, [u
     [0xb6, 0x31, 0x0c, 0xf8, 0x79, 0xfa, 0x50, 0xe8],
 );
 
+/// Callout GUID for IPv4 `ALE_FLOW_ESTABLISHED` (`{C4F1A2D8-7E3B-4A91-B5C2-8D9E0F1A2B3C}`).
+pub const PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V4_GUID_BYTES: (u32, u16, u16, [u8; 8]) = (
+    0xc4f1_a2d8,
+    0x7e3b,
+    0x4a91,
+    [0xb5, 0xc2, 0x8d, 0x9e, 0x0f, 0x1a, 0x2b, 0x3c],
+);
+
+/// Callout GUID for IPv6 `ALE_FLOW_ESTABLISHED` (`{D7E2B3C9-8F4A-4B02-C6D3-9E0F1A2B3C4D}`).
+pub const PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V6_GUID_BYTES: (u32, u16, u16, [u8; 8]) = (
+    0xd7e2_b3c9,
+    0x8f4a,
+    0x4b02,
+    [0xc6, 0xd3, 0x9e, 0x0f, 0x1a, 0x2b, 0x3c, 0x4d],
+);
+
 /// Dedicated Proxlyn WFP sublayer GUID (`{A7D36C12-34E9-4B5F-9D21-6E8B41A7C201}`).
 pub const PROXLYN_WFP_SUBLAYER_GUID_BYTES: (u32, u16, u16, [u8; 8]) = (
     0xa7d3_6c12,
@@ -100,6 +116,10 @@ pub struct InstalledFilters {
     pub filter_id_v4: u64,
     /// Installed IPv6 `ALE_CONNECT_REDIRECT_V6` filter ID, if enabled.
     pub filter_id_v6: Option<u64>,
+    /// Installed IPv4 `ALE_FLOW_ESTABLISHED_V4` tracking filter ID.
+    pub flow_filter_id_v4: Option<u64>,
+    /// Installed IPv6 `ALE_FLOW_ESTABLISHED_V6` tracking filter ID, if enabled.
+    pub flow_filter_id_v6: Option<u64>,
 }
 
 /// Errors produced by BFE filter management.
@@ -213,6 +233,8 @@ impl BfeController for MockBfeController {
         let filters = InstalledFilters {
             filter_id_v4: 1001,
             filter_id_v6: if enable_v6 { Some(1002) } else { None },
+            flow_filter_id_v4: Some(1003),
+            flow_filter_id_v6: if enable_v6 { Some(1004) } else { None },
         };
         s.active = true;
         s.installed = Some(filters);
@@ -370,10 +392,11 @@ impl Win32BfeController {
         &self,
         layer_key: windows_sys::core::GUID,
         callout_key: windows_sys::core::GUID,
+        action_type: u32,
         name: &[u16],
     ) -> Result<u64, BfeError> {
         use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
-            FwpmFilterAdd0, FWPM_ACTION0, FWPM_FILTER0, FWP_ACTION_CALLOUT_TERMINATING, FWP_UINT8,
+            FwpmFilterAdd0, FWPM_ACTION0, FWPM_FILTER0, FWP_UINT8,
         };
 
         let mut filter = FWPM_FILTER0::default();
@@ -383,7 +406,7 @@ impl Win32BfeController {
         filter.weight.r#type = FWP_UINT8;
         filter.weight.Anonymous.uint8 = 15;
         filter.action = FWPM_ACTION0 {
-            r#type: FWP_ACTION_CALLOUT_TERMINATING,
+            r#type: action_type,
             Anonymous:
                 windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWPM_ACTION0_0 {
                     calloutKey: callout_key,
@@ -417,7 +440,9 @@ impl BfeController for Win32BfeController {
         use windows_sys::Win32::Foundation::FWP_E_ALREADY_EXISTS;
         use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
             FwpmSubLayerAdd0, FwpmTransactionAbort0, FwpmTransactionBegin0, FwpmTransactionCommit0,
-            FWPM_LAYER_ALE_CONNECT_REDIRECT_V4, FWPM_LAYER_ALE_CONNECT_REDIRECT_V6, FWPM_SUBLAYER0,
+            FWPM_LAYER_ALE_CONNECT_REDIRECT_V4, FWPM_LAYER_ALE_CONNECT_REDIRECT_V6,
+            FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4, FWPM_LAYER_ALE_FLOW_ESTABLISHED_V6, FWPM_SUBLAYER0,
+            FWP_ACTION_CALLOUT_INSPECTION, FWP_ACTION_CALLOUT_TERMINATING,
         };
 
         // SAFETY: `self.engine_handle` is a valid BFE engine handle returned by `FwpmEngineOpen0`.
@@ -455,6 +480,7 @@ impl BfeController for Win32BfeController {
         let filter_id_v4 = match self.add_filter(
             FWPM_LAYER_ALE_CONNECT_REDIRECT_V4,
             to_guid(PROXLYN_ALE_CONNECT_REDIRECT_CALLOUT_V4_GUID_BYTES),
+            FWP_ACTION_CALLOUT_TERMINATING,
             &v4_name,
         ) {
             Ok(id) => id,
@@ -472,7 +498,46 @@ impl BfeController for Win32BfeController {
             match self.add_filter(
                 FWPM_LAYER_ALE_CONNECT_REDIRECT_V6,
                 to_guid(PROXLYN_ALE_CONNECT_REDIRECT_CALLOUT_V6_GUID_BYTES),
+                FWP_ACTION_CALLOUT_TERMINATING,
                 &v6_name,
+            ) {
+                Ok(id) => Some(id),
+                Err(err) => {
+                    // SAFETY: Aborting the transaction opened above on the valid engine handle.
+                    unsafe {
+                        let _ = FwpmTransactionAbort0(self.engine_handle);
+                    }
+                    return Err(err);
+                }
+            }
+        } else {
+            None
+        };
+
+        let flow_v4_name: Vec<u16> = "Proxlyn ALE Flow Track V4\0".encode_utf16().collect();
+        let flow_filter_id_v4 = match self.add_filter(
+            FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4,
+            to_guid(PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V4_GUID_BYTES),
+            FWP_ACTION_CALLOUT_INSPECTION,
+            &flow_v4_name,
+        ) {
+            Ok(id) => Some(id),
+            Err(err) => {
+                // SAFETY: Aborting the transaction opened above on the valid engine handle.
+                unsafe {
+                    let _ = FwpmTransactionAbort0(self.engine_handle);
+                }
+                return Err(err);
+            }
+        };
+
+        let flow_filter_id_v6 = if enable_v6 {
+            let flow_v6_name: Vec<u16> = "Proxlyn ALE Flow Track V6\0".encode_utf16().collect();
+            match self.add_filter(
+                FWPM_LAYER_ALE_FLOW_ESTABLISHED_V6,
+                to_guid(PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V6_GUID_BYTES),
+                FWP_ACTION_CALLOUT_INSPECTION,
+                &flow_v6_name,
             ) {
                 Ok(id) => Some(id),
                 Err(err) => {
@@ -503,6 +568,8 @@ impl BfeController for Win32BfeController {
         let installed = InstalledFilters {
             filter_id_v4,
             filter_id_v6,
+            flow_filter_id_v4,
+            flow_filter_id_v6,
         };
         self.installed = Some(installed);
         Ok(installed)
@@ -512,23 +579,27 @@ impl BfeController for Win32BfeController {
         use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FwpmFilterDeleteById0;
 
         if let Some(filters) = self.installed.take() {
-            // SAFETY: `self.engine_handle` is valid; removing previously installed filter IDs.
-            let s4 = unsafe { FwpmFilterDeleteById0(self.engine_handle, filters.filter_id_v4) };
-            if let Some(id6) = filters.filter_id_v6 {
-                // SAFETY: `self.engine_handle` is valid; removing previously installed V6 filter ID.
-                let s6 = unsafe { FwpmFilterDeleteById0(self.engine_handle, id6) };
-                if s6 != 0 {
-                    return Err(BfeError::Win32 {
-                        operation: "FwpmFilterDeleteById0 (V6)",
-                        code: s6,
-                    });
+            let mut first_err: Option<BfeError> = None;
+            let entries = [
+                (Some(filters.filter_id_v4), "FwpmFilterDeleteById0 (V4)"),
+                (filters.filter_id_v6, "FwpmFilterDeleteById0 (V6)"),
+                (filters.flow_filter_id_v4, "FwpmFilterDeleteById0 (Flow V4)"),
+                (filters.flow_filter_id_v6, "FwpmFilterDeleteById0 (Flow V6)"),
+            ];
+            for (id_opt, operation) in entries {
+                if let Some(id) = id_opt {
+                    // SAFETY: `self.engine_handle` is valid; removing previously installed filter ID.
+                    let status = unsafe { FwpmFilterDeleteById0(self.engine_handle, id) };
+                    if status != 0 && first_err.is_none() {
+                        first_err = Some(BfeError::Win32 {
+                            operation,
+                            code: status,
+                        });
+                    }
                 }
             }
-            if s4 != 0 {
-                return Err(BfeError::Win32 {
-                    operation: "FwpmFilterDeleteById0 (V4)",
-                    code: s4,
-                });
+            if let Some(err) = first_err {
+                return Err(err);
             }
         }
         Ok(())
@@ -759,6 +830,24 @@ mod tests {
                 0x6677,
                 0x4c40,
                 [0xb6, 0x31, 0x0c, 0xf8, 0x79, 0xfa, 0x50, 0xe8],
+            )
+        );
+        assert_eq!(
+            PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V4_GUID_BYTES,
+            (
+                0xc4f1_a2d8,
+                0x7e3b,
+                0x4a91,
+                [0xb5, 0xc2, 0x8d, 0x9e, 0x0f, 0x1a, 0x2b, 0x3c],
+            )
+        );
+        assert_eq!(
+            PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V6_GUID_BYTES,
+            (
+                0xd7e2_b3c9,
+                0x8f4a,
+                0x4b02,
+                [0xc6, 0xd3, 0x9e, 0x0f, 0x1a, 0x2b, 0x3c, 0x4d],
             )
         );
     }

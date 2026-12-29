@@ -170,7 +170,7 @@ DriverEntry(
     }
 
     /* Finish control device initialization and publish context to callouts. */
-    WdfControlDeviceFinishInitializing(controlDevice);
+    WdfControlFinishInitializing(controlDevice);
     g_DriverDeviceContext = devContext;
     ProxlynSetGlobalDeviceContext(devContext);
 

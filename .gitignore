@@ -33,3 +33,8 @@ $RECYCLE.BIN/
 
 # Local knowledge graph outputs (generated locally; never committed)
 graphify-out/
+
+# WDK / MSBuild outputs and restored NuGet packages
+driver/**/packages/
+driver/**/x64/
+driver/**/bin/

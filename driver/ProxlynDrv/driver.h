@@ -47,6 +47,24 @@ DEFINE_GUID(
     0x8b5fae55, 0x6677, 0x4c40, 0xb6, 0x31, 0x0c, 0xf8, 0x79, 0xfa, 0x50, 0xe8
 );
 
+/**
+ * Callout GUID for IPv4 ALE Flow Established tracking (flow-closure accounting)
+ * {C4F1A2D8-7E3B-4A91-B5C2-8D9E0F1A2B3C}
+ */
+DEFINE_GUID(
+    PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V4_GUID,
+    0xc4f1a2d8, 0x7e3b, 0x4a91, 0xb5, 0xc2, 0x8d, 0x9e, 0x0f, 0x1a, 0x2b, 0x3c
+);
+
+/**
+ * Callout GUID for IPv6 ALE Flow Established tracking (flow-closure accounting)
+ * {D7E2B3C9-8F4A-4B02-C6D3-9E0F1A2B3C4D}
+ */
+DEFINE_GUID(
+    PROXLYN_ALE_FLOW_ESTABLISHED_CALLOUT_V6_GUID,
+    0xd7e2b3c9, 0x8f4a, 0x4b02, 0xc6, 0xd3, 0x9e, 0x0f, 0x1a, 0x2b, 0x3c, 0x4d
+);
+
 /* ========================================================================= */
 /* Device Context Structure                                                  */
 /* ========================================================================= */
@@ -62,6 +80,8 @@ typedef struct _DEVICE_CONTEXT {
     HANDLE          RedirectHandle;
     UINT32          CalloutIdV4;
     UINT32          CalloutIdV6;
+    UINT32          FlowCalloutIdV4;
+    UINT32          FlowCalloutIdV6;
     UINT32          ProxyServicePid;
     UINT16          LocalProxyPortV4;
     UINT16          LocalProxyPortV6;
