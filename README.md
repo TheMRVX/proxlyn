@@ -26,13 +26,13 @@ Proxlyn aims to send the TCP traffic of selected Windows applications through up
 | --- | --- |
 | SOCKS5 client (`RFC 1928` / `RFC 1929`) and `test-proxy` CLI | Working, tested in CI |
 | HTTP CONNECT client (`RFC 9110` / `RFC 9112`) | Working, tested in CI (`proxlyn-core` and `test-proxy --protocol http`) |
-| Rule engine (application, IP/CIDR, domain, port; first match wins) | Working, tested in CI with declarative TOML profile loader & atomic reload (`proxlyn-core`); pending CLI/service wiring |
-| Credential storage (Credential Manager and DPAPI backends) | Working (library) |
+| Rule engine (application, IP/CIDR, domain, port; first match wins) | Working, tested in CI with declarative TOML profile loader, `profile validate` CLI, & atomic reload (`proxlyn-core`) |
+| Credential storage (Credential Manager and DPAPI backends) | Working (library + `proxlyn-cli cred set/delete/status` for Credential Manager) |
 | WFP redirect context / IOCTL wrappers | Working (library) |
 | Kernel callout driver (`ProxlynDrv.sys`) | Scaffold; does not redirect traffic; no signed build published |
 | Local loopback router & bidirectional TCP relay (`proxlyn-router`) | Working, tested in CI with mock runtime (no kernel driver required) |
 | DNS synthetic IP correlator & loopback UDP responder (`198.18.0.0/15`) | Working, tested in CI (`proxlyn-router`); not yet wired to Windows service / adapter DNS |
-| Windows service runner, BFE manager & Named Pipe IPC (`proxlyn-service`) | Implemented, tested in CI with mocked BFE/driver (`--console --mock-wfp`); live traffic redirection awaits kernel callouts |
+| Windows service runner, BFE manager & Named Pipe IPC (`proxlyn-service`) | Implemented, tested in CI with mocked BFE/driver (`--console --mock-wfp`) and `proxlyn-cli service` IPC commands; live traffic redirection awaits kernel callouts |
 | Transparent kernel redirection | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
 
 ## Limitations
@@ -95,6 +95,23 @@ Get-Secret -Name proxlyn-proxy -AsPlainText |
 ```
 
 > Windows PowerShell 5.1 pipes text to native programs as ASCII by default, which corrupts non-ASCII passwords. Use PowerShell 7+ or the interactive prompt for those.
+
+### Management commands
+
+`proxlyn-cli` also provides local profile, credential, and service management commands:
+
+```powershell
+.\proxlyn-cli.exe profile validate .\profile.toml
+.\proxlyn-cli.exe cred set corp-proxy --username alice
+.\proxlyn-cli.exe cred status corp-proxy
+.\proxlyn-cli.exe cred delete corp-proxy
+.\proxlyn-cli.exe service ping
+.\proxlyn-cli.exe service status
+.\proxlyn-cli.exe service reload --profile .\profile.toml
+.\proxlyn-cli.exe service telemetry
+```
+
+Pass `--password-stdin` (or `PROXLYN_PROXY_PASSWORD`) for non-interactive `cred set`; there is no `--password` flag. Pass `--pipe-name <path>` to target a non-default Named Pipe endpoint.
 
 ## Build from source
 

@@ -276,8 +276,8 @@ flowchart TD
 
 ### Wave 5 — Milestone 6 Finale: Management CLI & MVP v1.0.0 Release
 
-#### `TASK-M6-04`: Add Service/Profile/Credential Management CLI & Prepare MVP `v1.0.0` Release
-- **Status:** `TODO`
+#### `TASK-M6-04` (**Issue [`#88`](https://github.com/TheMRVX/proxlyn/issues/88)**): Add Service/Profile/Credential Management CLI & Prepare MVP `v1.0.0` Release
+- **Status:** `IN_PROGRESS` (CLI management commands implemented in Issue [`#88`](https://github.com/TheMRVX/proxlyn/issues/88); `v1.0.0` release tag and version bump remain pending owner approval and VM driver verification)
 - **Issue Template:** `feat(cli): add service, profile, and credential management commands for MVP v1.0.0`
 - **Labels:** `type:feature`, `area:core`, `priority:p0`
 - **Depends On:** `TASK-M3-03`, `TASK-M5-03`, `TASK-M6-03`

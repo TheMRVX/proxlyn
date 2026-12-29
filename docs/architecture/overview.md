@@ -74,8 +74,8 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 - Exposes a DACL-hardened Named Pipe control IPC server (`\\.\pipe\proxlyn`, default SDDL `D:P(A;;GA;;;SY)(A;;GA;;;BA)`) with bounded 64 KiB length-prefixed TOML frames for `Ping`, `Status`, `Reload`, and `Telemetry`.
 
 ### Proxlyn CLI (`crates/proxlyn-cli`)
-- Lightweight command-line utility for manual verification, proxy diagnostics, and automated testing fixtures.
-- Interacts with `proxlyn-core` directly to validate proxy handshakes without requiring a GUI.
+- Lightweight command-line utility for proxy diagnostics (`test-proxy`), dry-run TOML profile validation (`profile validate`), Windows Credential Manager management (`cred set|delete|status`), and Named Pipe IPC control of `proxlyn-service` (`service ping|status|reload|telemetry`) ([CLI spec](../specs/management-cli-spec.md)).
+- Interacts with `proxlyn-core`, `proxlyn-secrets`, and `proxlyn-service` without requiring a GUI or exposing plaintext secrets on the command line (`ADR-0003`).
 
 ### Windows Native Integration (`ProxlynDrv.sys` & Service)
 - Adopts a dual-component architecture per [ADR-0002](adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md):
