@@ -7,10 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- Modernized GitHub Actions workflows with `concurrency` cancellation and `timeout-minutes` across `ci.yml`, `security.yml`, `driver-wdk.yml`, `docs-ci.yml`, and `release.yml`, made `Docs CI / docs-check` run unconditionally on every PR/push to `main`, expanded `Metadata & Validation` required workflow/runbook checks, added idempotent `Release / Sync Version Metadata to main` PR automation, and updated `docs/engineering/CI_CD.md` (#97).
-
-## [1.0.0] - 2026-12-29
+## [1.0.0-rc.1] - 2026-12-29
 
 ### Added
 - WDK NuGet CI workflow (`.github/workflows/driver-wdk.yml`, `driver/ProxlynDrv/packages.config`, `driver/ProxlynDrv/Directory.Build.props`) building `ProxlynDrv.sys` (`Debug|x64` and `Release|x64`) with `/W4 /WX` and PREfast `/analyze` on `windows-latest`, companion `ALE_FLOW_ESTABLISHED_V4/V6` flow-closure tracking (`PROXLYN_TRACKED_FLOW_CONTEXT`, pairing `ProxlynWatchdogTryEnterRedirect`/`OnRedirectComplete` and `ActiveRedirects` with zero heap allocation), `RedirectFlags` `u64` ABI reconciliation in `crates/proxlyn-windows` matching `shared_abi.h`, and release packaging for both `proxlyn-cli.exe` and `proxlyn-service.exe` in `.github/workflows/release.yml` (#92).
@@ -29,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `deny.toml` and `cargo-deny` (`licenses`, `bans`, `sources`) verification in `.github/workflows/security.yml` and `.github/workflows/release.yml` (#60).
 
 ### Changed
+- Modernized GitHub Actions workflows with `concurrency` cancellation and `timeout-minutes` across `ci.yml`, `security.yml`, `driver-wdk.yml`, `docs-ci.yml`, and `release.yml`, made `Docs CI / docs-check` run unconditionally on every PR/push to `main`, expanded `Metadata & Validation` required workflow/runbook checks, added idempotent `Release / Sync Version Metadata to main` PR automation, and updated `docs/engineering/CI_CD.md` (#97).
 - Refined root `AGENTS.md` with explicit Cargo verification commands, architecture map, 3-tier operational boundaries, and post-compaction re-read rules; added valid YAML frontmatter to `.agents/rules/semver-tagging.md`; extended `.agents/skills/proxlyn-doc-maintainer/SKILL.md`, `docs/README.md`, `docs/engineering/DEVELOPMENT_WORKFLOW.md`, and `docs/engineering/CI_CD.md` (#74).
 - Rewrote `README.md` with top-level status table, consolidated limitations/non-goals, safe PowerShell credential examples (`Read-Host -AsSecureString`), `RuleEngine` API snippet, Mermaid architecture diagram, driver signing/HVCI notes, and standard Rust dual-license text (#61).
 - Updated `ADR-0001`, `ADR-0002` (adding WinDivert/Wintun rationale, HVCI, and WHQL/attestation signing path), `ADR-0003`, `driver/README.md` (aligning TCP-only scope), `SECURITY.md`, `CONTRIBUTING.md`, `CI_CD.md`, `RELEASE_PROCESS.md`, and `MVP_TASK_PLAN.md` (#61).
@@ -100,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added secure proxy password fallback via `PROXLYN_PROXY_PASSWORD` environment variable and security warnings when credentials are provided as command-line arguments (#12).
 
 [Unreleased]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...HEAD
-[1.0.0]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...main
+[1.0.0-rc.1]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...main
 [0.3.0-beta.1]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-alpha.1...v0.3.0-beta.1
 [0.3.0-alpha.1]: https://github.com/TheMRVX/proxlyn/compare/v0.2.0-alpha.1...v0.3.0-alpha.1
 [0.2.0-alpha.1]: https://github.com/TheMRVX/proxlyn/compare/v0.1.0-alpha.1...v0.2.0-alpha.1
