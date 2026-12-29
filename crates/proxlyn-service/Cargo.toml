@@ -1,0 +1,40 @@
+[package]
+name = "proxlyn-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Headless Windows Service runner, BFE filter manager, and Named Pipe IPC for Proxlyn"
+
+[dependencies]
+proxlyn-core = { path = "../proxlyn-core" }
+proxlyn-router = { path = "../proxlyn-router" }
+proxlyn-secrets = { path = "../proxlyn-secrets" }
+proxlyn-windows = { path = "../proxlyn-windows" }
+tokio = { version = "1.44", features = ["net", "io-util", "sync", "rt-multi-thread", "macros", "time", "signal"] }
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_System_Rpc",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tokio = { version = "1.44", features = ["full"] }

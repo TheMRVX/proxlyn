@@ -343,6 +343,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "proxlyn-service"
+version = "0.3.0-beta.1"
+dependencies = [
+ "clap",
+ "proxlyn-core",
+ "proxlyn-router",
+ "proxlyn-secrets",
+ "proxlyn-windows",
+ "serde",
+ "thiserror",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "windows-sys",
+]
+
+[[package]]
 name = "proxlyn-windows"
 version = "0.3.0-beta.1"
 dependencies = [

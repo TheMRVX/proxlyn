@@ -32,7 +32,8 @@ Proxlyn aims to send the TCP traffic of selected Windows applications through up
 | Kernel callout driver (`ProxlynDrv.sys`) | Scaffold; does not redirect traffic; no signed build published |
 | Local loopback router & bidirectional TCP relay (`proxlyn-router`) | Working, tested in CI with mock runtime (no kernel driver required) |
 | DNS synthetic IP correlator & loopback UDP responder (`198.18.0.0/15`) | Working, tested in CI (`proxlyn-router`); not yet wired to Windows service / adapter DNS |
-| Transparent redirection, Windows service | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
+| Windows service runner, BFE manager & Named Pipe IPC (`proxlyn-service`) | Implemented, tested in CI with mocked BFE/driver (`--console --mock-wfp`); live traffic redirection awaits kernel callouts |
+| Transparent kernel redirection | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
 
 ## Limitations
 
@@ -113,6 +114,7 @@ cargo build --release --workspace --locked
 | --- | --- |
 | [`crates/proxlyn-core/`](crates/proxlyn-core/) | SOCKS5 and HTTP CONNECT clients, `RuleEngine`, `ProxySecret` (`#![deny(unsafe_code)]`) |
 | [`crates/proxlyn-router/`](crates/proxlyn-router/) | Local loopback TCP router and bidirectional relay (`#![deny(unsafe_code)]`) |
+| [`crates/proxlyn-service/`](crates/proxlyn-service/) | Headless Windows Service runner, dynamic BFE filter manager, and Named Pipe IPC (`proxlyn-service.exe`) |
 | [`crates/proxlyn-cli/`](crates/proxlyn-cli/) | Diagnostic CLI (binary: `proxlyn-cli.exe`) |
 | [`crates/proxlyn-secrets/`](crates/proxlyn-secrets/) | Credential Manager and DPAPI backends |
 | [`crates/proxlyn-windows/`](crates/proxlyn-windows/) | Winsock WFP redirect context and IOCTL wrappers |
