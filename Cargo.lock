@@ -301,6 +301,8 @@ version = "0.3.0-beta.1"
 dependencies = [
  "clap",
  "proxlyn-core",
+ "proxlyn-secrets",
+ "proxlyn-service",
  "rpassword",
  "tokio",
  "tracing",

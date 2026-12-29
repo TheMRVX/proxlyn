@@ -3,14 +3,17 @@
 //! Diagnostic and testing utility for Proxlyn proxy routing.
 
 use std::io::{BufRead, IsTerminal};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use proxlyn_core::{
-    HttpConnectClient, ProxyClient, ProxyConfig, ProxyProtocol, ProxySecret, Socks5Client,
-    TargetAddr,
+    HttpConnectClient, ProfileConfig, ProxyClient, ProxyConfig, ProxyProtocol, ProxySecret,
+    Socks5Client, TargetAddr,
 };
+use proxlyn_secrets::CredentialManagerStore;
+use proxlyn_service::{IpcRequest, IpcResponse, DEFAULT_PIPE_NAME};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use zeroize::Zeroizing;
@@ -73,6 +76,85 @@ enum Commands {
         #[arg(long, default_value_t = 10)]
         timeout_secs: u64,
     },
+
+    /// Validate and inspect declarative TOML routing profiles
+    Profile {
+        #[command(subcommand)]
+        command: ProfileCommands,
+    },
+
+    /// Manage proxy credentials in Windows Credential Manager
+    Cred {
+        #[command(subcommand)]
+        command: CredCommands,
+    },
+
+    /// Communicate with the running Proxlyn Windows Service over Named Pipe IPC
+    Service {
+        /// Override Named Pipe endpoint path
+        #[arg(long, global = true, default_value = DEFAULT_PIPE_NAME)]
+        pipe_name: String,
+
+        #[command(subcommand)]
+        command: ServiceCommands,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum ProfileCommands {
+    /// Validate a TOML profile file without requiring live credentials
+    Validate {
+        /// Path to the TOML profile file
+        path: PathBuf,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum CredCommands {
+    /// Store or update credentials for a proxy ID in Windows Credential Manager
+    Set {
+        /// Proxy identifier matching `credential_ref` in the TOML profile
+        proxy_id: String,
+
+        /// Username for upstream proxy authentication
+        #[arg(long)]
+        username: String,
+
+        /// Read proxy password from standard input (trims trailing CR/LF)
+        #[arg(long)]
+        password_stdin: bool,
+    },
+
+    /// Delete stored credentials for a proxy ID from Windows Credential Manager
+    Delete {
+        /// Proxy identifier to remove
+        proxy_id: String,
+    },
+
+    /// Check whether credentials exist for a proxy ID (never prints the password)
+    Status {
+        /// Proxy identifier to inspect
+        proxy_id: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum ServiceCommands {
+    /// Send a lightweight health check ping to the service
+    Ping,
+
+    /// Query runtime status from the service
+    Status,
+
+    /// Trigger an atomic TOML profile reload inside the service
+    Reload {
+        /// Optional override path to a TOML profile file
+        #[arg(long)]
+        profile: Option<PathBuf>,
+    },
+
+    /// Query driver statistics, heartbeat count, and DNS cache size
+    Telemetry,
 }
 
 #[tokio::main]
@@ -127,7 +209,268 @@ async fn main() -> ExitCode {
                 }
             }
         }
+        Commands::Profile { command } => match command {
+            ProfileCommands::Validate { path } => match run_profile_validate(&path) {
+                Ok(output) => {
+                    println!("{output}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("[ERROR] Profile validation failed: {err}");
+                    ExitCode::FAILURE
+                }
+            },
+        },
+        Commands::Cred { command } => {
+            let store = CredentialManagerStore::new();
+            match command {
+                CredCommands::Set {
+                    proxy_id,
+                    username,
+                    password_stdin,
+                } => {
+                    if let Err(err) = validate_non_empty("Proxy ID", &proxy_id)
+                        .and_then(|()| validate_non_empty("Username", &username))
+                    {
+                        eprintln!("[ERROR] {err}");
+                        return ExitCode::FAILURE;
+                    }
+                    let secret =
+                        match resolve_proxy_password(Some(&username), password_stdin, &proxy_id) {
+                            Ok(Some(secret)) => secret,
+                            Ok(None) => {
+                                eprintln!(
+                                    "[ERROR] Proxy password is required for proxy '{proxy_id}'."
+                                );
+                                return ExitCode::FAILURE;
+                            }
+                            Err(err) => {
+                                eprintln!("[ERROR] {err}");
+                                return ExitCode::FAILURE;
+                            }
+                        };
+                    match run_cred_set(&store, &proxy_id, &username, &secret) {
+                        Ok(output) => {
+                            println!("{output}");
+                            ExitCode::SUCCESS
+                        }
+                        Err(err) => {
+                            eprintln!("[ERROR] {err}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+                CredCommands::Delete { proxy_id } => match run_cred_delete(&store, &proxy_id) {
+                    Ok(output) => {
+                        println!("{output}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(err) => {
+                        eprintln!("[ERROR] {err}");
+                        ExitCode::FAILURE
+                    }
+                },
+                CredCommands::Status { proxy_id } => match run_cred_status(&store, &proxy_id) {
+                    Ok(output) => {
+                        println!("{output}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(err) => {
+                        eprintln!("[ERROR] {err}");
+                        ExitCode::FAILURE
+                    }
+                },
+            }
+        }
+        Commands::Service { pipe_name, command } => {
+            let request = match command {
+                ServiceCommands::Ping => IpcRequest::Ping,
+                ServiceCommands::Status => IpcRequest::Status,
+                ServiceCommands::Reload { profile } => {
+                    let profile_path = match resolve_reload_profile_path(profile) {
+                        Ok(path) => path,
+                        Err(err) => {
+                            eprintln!("[ERROR] {err}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    IpcRequest::Reload { profile_path }
+                }
+                ServiceCommands::Telemetry => IpcRequest::Telemetry,
+            };
+
+            match run_service_command(&pipe_name, request).await {
+                Ok(output) => {
+                    println!("{output}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("[ERROR] {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
     }
+}
+
+fn run_profile_validate(path: &Path) -> Result<String, String> {
+    let profile = ProfileConfig::validate_file(path).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "[SUCCESS] Profile is valid.\n\
+         Schema version: {}\n\
+         Proxies: {}\n\
+         Rules: {}\n\
+         Default action: {}\n\
+         Unknown destination: {}\n\
+         Proxy failure: {}\n\
+         Wildcard apex: {}",
+        profile.schema_version,
+        profile.proxies.len(),
+        profile.rules.len(),
+        profile.policy.default_action,
+        profile.policy.unknown_destination,
+        profile.policy.proxy_failure,
+        profile.policy.wildcard_apex,
+    ))
+}
+
+fn validate_non_empty(label: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(format!("{label} must not be empty or whitespace-only."));
+    }
+    Ok(())
+}
+
+fn resolve_reload_profile_path(profile: Option<PathBuf>) -> Result<Option<String>, String> {
+    let Some(path) = profile else {
+        return Ok(None);
+    };
+    let abs = std::path::absolute(&path).map_err(|e| {
+        format!(
+            "Failed to resolve profile path '{}': {e}",
+            path.to_string_lossy()
+        )
+    })?;
+    let utf8 = abs.into_os_string().into_string().map_err(|raw| {
+        format!(
+            "Profile path must be valid UTF-8: '{}'",
+            raw.to_string_lossy()
+        )
+    })?;
+    Ok(Some(utf8))
+}
+
+fn run_cred_set(
+    store: &CredentialManagerStore,
+    proxy_id: &str,
+    username: &str,
+    secret: &ProxySecret,
+) -> Result<String, String> {
+    validate_non_empty("Proxy ID", proxy_id)?;
+    validate_non_empty("Username", username)?;
+    store
+        .set_proxy_password(proxy_id, username, secret)
+        .map_err(|e| format!("Failed to store credential for proxy '{proxy_id}': {e}"))?;
+    Ok(format!(
+        "[SUCCESS] Stored credential for proxy '{proxy_id}'."
+    ))
+}
+
+fn run_cred_delete(store: &CredentialManagerStore, proxy_id: &str) -> Result<String, String> {
+    validate_non_empty("Proxy ID", proxy_id)?;
+    match store.delete_proxy_password(proxy_id) {
+        Ok(true) => Ok(format!(
+            "[SUCCESS] Deleted credential for proxy '{proxy_id}'."
+        )),
+        Ok(false) => Ok(format!(
+            "[NOT FOUND] No credential stored for proxy '{proxy_id}'."
+        )),
+        Err(e) => Err(format!(
+            "Failed to delete credential for proxy '{proxy_id}': {e}"
+        )),
+    }
+}
+
+fn run_cred_status(store: &CredentialManagerStore, proxy_id: &str) -> Result<String, String> {
+    validate_non_empty("Proxy ID", proxy_id)?;
+    match store.get_proxy_password(proxy_id) {
+        Ok(Some((_username, _secret))) => {
+            Ok(format!("[FOUND] Credential exists for proxy '{proxy_id}'."))
+        }
+        Ok(None) => Ok(format!(
+            "[NOT FOUND] No credential stored for proxy '{proxy_id}'."
+        )),
+        Err(e) => Err(format!(
+            "Failed to query credential status for proxy '{proxy_id}': {e}"
+        )),
+    }
+}
+
+#[cfg(any(windows, test))]
+fn format_ipc_response(response: IpcResponse) -> Result<String, String> {
+    match response {
+        IpcResponse::Pong => Ok("[SUCCESS] Service is responsive (pong).".to_string()),
+        IpcResponse::Status(s) => Ok(format!(
+            "Version: {}\n\
+             Running: {}\n\
+             Bind IPv4: {}\n\
+             Bind IPv6: {}\n\
+             DNS bind: {}\n\
+             Rules: {}\n\
+             Proxies: {}\n\
+             BFE active: {}\n\
+             Uptime (secs): {}\n\
+             Profile path: {}",
+            s.version,
+            s.running,
+            s.bind_v4,
+            s.bind_v6.as_deref().unwrap_or("disabled"),
+            s.dns_bind.as_deref().unwrap_or("disabled"),
+            s.rule_count,
+            s.proxy_count,
+            s.bfe_active,
+            s.uptime_secs,
+            s.profile_path,
+        )),
+        IpcResponse::Reloaded {
+            rule_count,
+            proxy_count,
+        } => Ok(format!(
+            "[SUCCESS] Profile reloaded (rules: {rule_count}, proxies: {proxy_count})."
+        )),
+        IpcResponse::Telemetry(t) => Ok(format!(
+            "Heartbeats: {}\n\
+             DNS cache entries: {}\n\
+             Connections redirected: {}\n\
+             Connections bypassed: {}\n\
+             Active redirected flows: {}\n\
+             Registered proxy PID: {}\n\
+             Local proxy port IPv4: {}\n\
+             Local proxy port IPv6: {}",
+            t.heartbeat_count,
+            t.dns_cache_entries,
+            t.driver_stats.total_connections_redirected,
+            t.driver_stats.total_connections_bypassed,
+            t.driver_stats.active_redirected_flows,
+            t.driver_stats.registered_proxy_pid,
+            t.driver_stats.local_proxy_port_v4,
+            t.driver_stats.local_proxy_port_v6,
+        )),
+        IpcResponse::Error { message } => Err(format!("Service returned error: {message}")),
+    }
+}
+
+#[cfg(windows)]
+async fn run_service_command(pipe_name: &str, request: IpcRequest) -> Result<String, String> {
+    let response = proxlyn_service::send_ipc_request(pipe_name, &request)
+        .await
+        .map_err(|e| format!("IPC request to '{pipe_name}' failed: {e}"))?;
+    format_ipc_response(response)
+}
+
+#[cfg(not(windows))]
+async fn run_service_command(_pipe_name: &str, _request: IpcRequest) -> Result<String, String> {
+    Err("Windows Named Pipe IPC is only supported on Windows.".to_string())
 }
 
 /// Resolves the proxy password securely for authenticated proxy sessions.
@@ -442,7 +785,7 @@ mod tests {
                 assert_eq!(protocol, CliProtocol::Socks5);
                 assert_eq!(ProxyProtocol::from(protocol), ProxyProtocol::Socks5);
             }
-            Commands::Version => panic!("Expected TestProxy command"),
+            _ => panic!("Expected TestProxy command"),
         }
     }
 
@@ -464,7 +807,7 @@ mod tests {
             Commands::TestProxy { protocol, .. } => {
                 assert_eq!(protocol, CliProtocol::Socks5);
             }
-            Commands::Version => panic!("Expected TestProxy command"),
+            _ => panic!("Expected TestProxy command"),
         }
     }
 
@@ -487,7 +830,7 @@ mod tests {
                 assert_eq!(protocol, CliProtocol::Http);
                 assert_eq!(ProxyProtocol::from(protocol), ProxyProtocol::HttpConnect);
             }
-            Commands::Version => panic!("Expected TestProxy command"),
+            _ => panic!("Expected TestProxy command"),
         }
     }
 
@@ -695,5 +1038,265 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("non-interactive"));
         assert!(err.contains("--password-stdin"));
+    }
+
+    fn runtime_test_token(seed: u32) -> String {
+        std::process::id()
+            .wrapping_mul(31)
+            .wrapping_add(seed)
+            .to_string()
+    }
+
+    #[test]
+    fn test_cli_parse_profile_validate() {
+        let cli = Cli::try_parse_from(["proxlyn", "profile", "validate", "profile.toml"]).unwrap();
+        match cli.command {
+            Commands::Profile {
+                command: ProfileCommands::Validate { path },
+            } => assert_eq!(path, PathBuf::from("profile.toml")),
+            _ => panic!("Expected Profile Validate command"),
+        }
+    }
+
+    #[test]
+    fn test_cli_parse_cred_commands_and_reject_password_flag() {
+        let set_ok = Cli::try_parse_from([
+            "proxlyn",
+            "cred",
+            "set",
+            "corp-proxy",
+            "--username",
+            "alice",
+            "--password-stdin",
+        ]);
+        assert!(set_ok.is_ok());
+
+        let token = runtime_test_token(7);
+        let rejected = Cli::try_parse_from([
+            "proxlyn",
+            "cred",
+            "set",
+            "corp-proxy",
+            "--username",
+            "alice",
+            "--password",
+            &token,
+        ]);
+        assert!(rejected.is_err());
+
+        let del_ok = Cli::try_parse_from(["proxlyn", "cred", "delete", "corp-proxy"]);
+        assert!(del_ok.is_ok());
+
+        let status_ok = Cli::try_parse_from(["proxlyn", "cred", "status", "corp-proxy"]);
+        assert!(status_ok.is_ok());
+    }
+
+    #[test]
+    fn test_cli_parse_service_commands() {
+        let ping = Cli::try_parse_from(["proxlyn", "service", "ping"]).unwrap();
+        match ping.command {
+            Commands::Service {
+                pipe_name,
+                command: ServiceCommands::Ping,
+            } => assert_eq!(pipe_name, DEFAULT_PIPE_NAME),
+            _ => panic!("Expected Service Ping command"),
+        }
+
+        let status = Cli::try_parse_from([
+            "proxlyn",
+            "service",
+            "status",
+            "--pipe-name",
+            r"\\.\pipe\custom-proxlyn",
+        ])
+        .unwrap();
+        match status.command {
+            Commands::Service {
+                pipe_name,
+                command: ServiceCommands::Status,
+            } => assert_eq!(pipe_name, r"\\.\pipe\custom-proxlyn"),
+            _ => panic!("Expected Service Status command"),
+        }
+
+        let reload =
+            Cli::try_parse_from(["proxlyn", "service", "reload", "--profile", "alt.toml"]).unwrap();
+        match reload.command {
+            Commands::Service {
+                command: ServiceCommands::Reload { profile },
+                ..
+            } => assert_eq!(profile, Some(PathBuf::from("alt.toml"))),
+            _ => panic!("Expected Service Reload command"),
+        }
+
+        let telemetry = Cli::try_parse_from(["proxlyn", "service", "telemetry"]);
+        assert!(telemetry.is_ok());
+    }
+
+    #[test]
+    fn test_format_ipc_responses() {
+        let pong = format_ipc_response(IpcResponse::Pong).unwrap();
+        assert!(pong.contains("pong"));
+
+        let status =
+            format_ipc_response(IpcResponse::Status(proxlyn_service::ServiceStatusPayload {
+                version: "0.3.0".to_string(),
+                running: true,
+                bind_v4: "127.0.0.1:10808".to_string(),
+                bind_v6: None,
+                dns_bind: Some("127.0.0.1:5353".to_string()),
+                rule_count: 3,
+                proxy_count: 1,
+                bfe_active: false,
+                uptime_secs: 42,
+                profile_path: "profile.toml".to_string(),
+            }))
+            .unwrap();
+        assert!(status.contains("Rules: 3"));
+        assert!(status.contains("Bind IPv6: disabled"));
+
+        let reloaded = format_ipc_response(IpcResponse::Reloaded {
+            rule_count: 4,
+            proxy_count: 2,
+        })
+        .unwrap();
+        assert!(reloaded.contains("rules: 4"));
+        assert!(reloaded.contains("proxies: 2"));
+
+        let telemetry =
+            format_ipc_response(IpcResponse::Telemetry(proxlyn_service::TelemetryPayload {
+                driver_stats: proxlyn_service::DriverStatsSnapshot {
+                    total_connections_redirected: 12,
+                    total_connections_bypassed: 5,
+                    active_redirected_flows: 2,
+                    registered_proxy_pid: 1234,
+                    local_proxy_port_v4: 10808,
+                    local_proxy_port_v6: 0,
+                },
+                heartbeat_count: 9,
+                dns_cache_entries: 7,
+            }))
+            .unwrap();
+        assert!(telemetry.contains("Heartbeats: 9"));
+        assert!(telemetry.contains("Connections redirected: 12"));
+
+        let err = format_ipc_response(IpcResponse::Error {
+            message: "reload rejected".to_string(),
+        })
+        .unwrap_err();
+        assert!(err.contains("reload rejected"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_cred_helpers_round_trip_isolated_prefix() {
+        let prefix = format!("ProxlynCliTest/{}", std::process::id());
+        let store = CredentialManagerStore::with_target_prefix(&prefix);
+        let proxy_id = format!("proxy-{}", runtime_test_token(13));
+        let token = runtime_test_token(99);
+        let secret = ProxySecret::new(&token);
+
+        struct CleanupGuard<'a> {
+            store: &'a CredentialManagerStore,
+            proxy_id: &'a str,
+        }
+        impl Drop for CleanupGuard<'_> {
+            fn drop(&mut self) {
+                let _ = self.store.delete_proxy_password(self.proxy_id);
+            }
+        }
+        let _guard = CleanupGuard {
+            store: &store,
+            proxy_id: &proxy_id,
+        };
+
+        let missing = run_cred_status(&store, &proxy_id).unwrap();
+        assert!(missing.contains("[NOT FOUND]"));
+        assert!(!missing.contains(&token));
+
+        let stored = run_cred_set(&store, &proxy_id, "alice", &secret).unwrap();
+        assert!(stored.contains("[SUCCESS]"));
+        assert!(!stored.contains("alice"));
+        assert!(!stored.contains(&token));
+
+        let (stored_user, _) = store.get_proxy_password(&proxy_id).unwrap().unwrap();
+        assert_eq!(stored_user, "alice");
+
+        let found = run_cred_status(&store, &proxy_id).unwrap();
+        assert!(found.contains("[FOUND]"));
+        assert!(!found.contains("alice"));
+        assert!(!found.contains(&token));
+
+        let deleted = run_cred_delete(&store, &proxy_id).unwrap();
+        assert!(deleted.contains("[SUCCESS]"));
+
+        let deleted_again = run_cred_delete(&store, &proxy_id).unwrap();
+        assert!(deleted_again.contains("[NOT FOUND]"));
+    }
+
+    #[test]
+    fn test_resolve_reload_profile_path_handles_none_relative_and_invalid_utf8() {
+        assert_eq!(resolve_reload_profile_path(None).unwrap(), None);
+
+        let resolved = resolve_reload_profile_path(Some(PathBuf::from("alt.toml")))
+            .unwrap()
+            .expect("expected Some path");
+        let resolved_path = Path::new(&resolved);
+        assert!(
+            resolved_path.is_absolute(),
+            "expected absolute path, got: {resolved}"
+        );
+        assert_eq!(
+            resolved_path.file_name().and_then(|n| n.to_str()),
+            Some("alt.toml")
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            let invalid = PathBuf::from(std::ffi::OsString::from_wide(&[0xD800]));
+            let err = resolve_reload_profile_path(Some(invalid)).unwrap_err();
+            assert!(err.contains("UTF-8"));
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let invalid = PathBuf::from(std::ffi::OsString::from_vec(vec![0xFF]));
+            let err = resolve_reload_profile_path(Some(invalid)).unwrap_err();
+            assert!(err.contains("UTF-8"));
+        }
+    }
+
+    #[test]
+    fn test_cred_validation_rejects_empty_and_whitespace() {
+        let prefix = format!("ProxlynCliValidationTest/{}", std::process::id());
+        let store = CredentialManagerStore::with_target_prefix(&prefix);
+        let token = runtime_test_token(53);
+        let secret = ProxySecret::new(&token);
+
+        assert!(run_cred_set(&store, "", "alice", &secret)
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_set(&store, "   ", "alice", &secret)
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_set(&store, "corp-proxy", "", &secret)
+            .unwrap_err()
+            .contains("Username"));
+        assert!(run_cred_set(&store, "corp-proxy", " \t ", &secret)
+            .unwrap_err()
+            .contains("Username"));
+        assert!(run_cred_delete(&store, "")
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_delete(&store, "   ")
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_status(&store, "")
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_status(&store, "\n")
+            .unwrap_err()
+            .contains("Proxy ID"));
     }
 }
