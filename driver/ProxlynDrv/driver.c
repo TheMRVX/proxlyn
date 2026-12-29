@@ -6,7 +6,8 @@
  * and ADR-0002 specifications.
  *
  * WFP ALE_CONNECT_REDIRECT callout registration, classification, and loop
- * prevention live in callout.h / callout.c.
+ * prevention live in callout.h / callout.c. Fail-safe watchdog state and
+ * bypass logic live in watchdog.h / watchdog.c.
  */
 
 #include "driver.h"
@@ -35,6 +36,7 @@ DriverEntry(
     WDF_DRIVER_CONFIG driverConfig;
     WDFDRIVER driver = NULL;
     PWDFDEVICE_INIT pDeviceInit = NULL;
+    WDF_FILEOBJECT_CONFIG fileConfig;
     WDF_OBJECT_ATTRIBUTES deviceAttributes;
     WDFDEVICE controlDevice = NULL;
     WDF_IO_QUEUE_CONFIG queueConfig;
@@ -80,6 +82,19 @@ DriverEntry(
         WdfDeviceInitFree(pDeviceInit);
         return status;
     }
+
+    /* Register file create/close callbacks to track service handle liveness. */
+    WDF_FILEOBJECT_CONFIG_INIT(
+        &fileConfig,
+        ProxlynEvtDeviceFileCreate,
+        ProxlynEvtFileClose,
+        WDF_NO_EVENT_CALLBACK
+    );
+    WdfDeviceInitSetFileObjectConfig(
+        pDeviceInit,
+        &fileConfig,
+        WDF_NO_OBJECT_ATTRIBUTES
+    );
 
     /* Initialize device context attributes */
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&deviceAttributes, DEVICE_CONTEXT);
@@ -138,6 +153,13 @@ DriverEntry(
             "[ProxlynDrv] DriverEntry: WdfSpinLockCreate failed with status 0x%08X\n", status));
         return status;
     }
+
+    /* Initialize fail-safe watchdog in bypass mode until service connects. */
+    ProxlynWatchdogInit(
+        &devContext->Watchdog,
+        PROXLYN_WATCHDOG_DEFAULT_HEARTBEAT_TIMEOUT_MS,
+        PROXLYN_WATCHDOG_DEFAULT_MAX_PENDING_REDIRECTS
+    );
 
     /* Register WFP redirection callouts */
     status = ProxlynRegisterCallouts(devContext);
@@ -248,6 +270,8 @@ ProxlynEvtIoDeviceControl(
             devContext->ProxyServicePid = *pPid;
             WdfSpinLockRelease(devContext->ConfigLock);
 
+            ProxlynWatchdogOnHeartbeat(&devContext->Watchdog);
+
             KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_INFO_LEVEL,
                 "[ProxlynDrv] Registered proxy service PID: %u\n", *pPid));
         }
@@ -269,6 +293,8 @@ ProxlynEvtIoDeviceControl(
             devContext->LocalProxyPortV6 = *pPort;
             WdfSpinLockRelease(devContext->ConfigLock);
 
+            ProxlynWatchdogOnHeartbeat(&devContext->Watchdog);
+
             KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_INFO_LEVEL,
                 "[ProxlynDrv] Set local proxy port: %u\n", (UINT32)*pPort));
         } else {
@@ -287,6 +313,8 @@ ProxlynEvtIoDeviceControl(
         );
 
         if (NT_SUCCESS(status) && pStats != NULL) {
+            ProxlynWatchdogOnHeartbeat(&devContext->Watchdog);
+
             RtlZeroMemory(pStats, sizeof(PROXLYN_DRIVER_STATS));
             pStats->TotalConnectionsRedirected = (UINT64)devContext->TotalRedirects;
             pStats->TotalConnectionsBypassed   = (UINT64)devContext->TotalBypasses;
@@ -305,4 +333,51 @@ ProxlynEvtIoDeviceControl(
     }
 
     WdfRequestCompleteWithInformation(Request, status, bytesReturned);
+}
+
+/* ========================================================================= */
+/* Control Device Handle Liveness Callbacks                                  */
+/* ========================================================================= */
+
+/**
+ * ProxlynEvtDeviceFileCreate
+ *
+ * Records that a user-mode control device handle has opened so the watchdog
+ * begins accepting heartbeats from the management service.
+ */
+VOID
+ProxlynEvtDeviceFileCreate(
+    _In_ WDFDEVICE Device,
+    _In_ WDFREQUEST Request,
+    _In_ WDFFILEOBJECT FileObject
+)
+{
+    PDEVICE_CONTEXT devContext = ProxlynGetDeviceContext(Device);
+
+    UNREFERENCED_PARAMETER(FileObject);
+
+    ProxlynWatchdogOnServiceOpen(&devContext->Watchdog);
+    WdfRequestComplete(Request, STATUS_SUCCESS);
+}
+
+/**
+ * ProxlynEvtFileClose
+ *
+ * Records that a user-mode control device handle has closed. When the last
+ * handle closes, the watchdog latches into fail-safe bypass mode.
+ */
+VOID
+ProxlynEvtFileClose(
+    _In_ WDFFILEOBJECT FileObject
+)
+{
+    WDFDEVICE device = WdfFileObjectGetDevice(FileObject);
+    PDEVICE_CONTEXT devContext = NULL;
+
+    if (device == NULL) {
+        return;
+    }
+
+    devContext = ProxlynGetDeviceContext(device);
+    ProxlynWatchdogOnServiceClose(&devContext->Watchdog);
 }

@@ -326,6 +326,18 @@ ProxlynAleConnectRedirectClassifyV4(
         return;
     }
 
+    /*
+     * Fail-open when the watchdog latches bypass (no open service handle,
+     * heartbeat timeout, or overload). TryEnterRedirect / OnRedirectComplete
+     * must be paired with a companion flow-closure layer (e.g.,
+     * FWPM_LAYER_ALE_ENDPOINT_CLOSURE_V4/V6) once added so PendingRedirects
+     * never leaks monotonically without a matching completion callback.
+     */
+    if (ProxlynWatchdogShouldBypass(&devContext->Watchdog)) {
+        InterlockedIncrement64(&devContext->TotalBypasses);
+        return;
+    }
+
     connectRequest = (FWPS_CONNECT_REQUEST0*)layerData;
 
     /* Multi-Tier Loop Prevention - Step 1: Query WFP Redirection State. */
@@ -455,7 +467,7 @@ ProxlynAleConnectRedirectClassifyV4(
     /*
      * ActiveRedirects is intentionally not incremented here because
      * FwpsFlowAssociateContext0 is unsupported at ALE_CONNECT_REDIRECT_V4;
-     * flow-closure tracking is deferred to TASK-M5-03.
+     * flow-closure tracking requires a companion ALE_ENDPOINT_CLOSURE_V4/V6 layer.
      */
     InterlockedIncrement64(&devContext->TotalRedirects);
 }
@@ -530,6 +542,18 @@ ProxlynAleConnectRedirectClassifyV6(
 
     /* Fail-open when user-mode proxy service has not registered PID/port yet. */
     if (proxyPid == 0 || localPort == 0 || redirectHandle == NULL) {
+        InterlockedIncrement64(&devContext->TotalBypasses);
+        return;
+    }
+
+    /*
+     * Fail-open when the watchdog latches bypass (no open service handle,
+     * heartbeat timeout, or overload). TryEnterRedirect / OnRedirectComplete
+     * must be paired with a companion flow-closure layer (e.g.,
+     * FWPM_LAYER_ALE_ENDPOINT_CLOSURE_V4/V6) once added so PendingRedirects
+     * never leaks monotonically without a matching completion callback.
+     */
+    if (ProxlynWatchdogShouldBypass(&devContext->Watchdog)) {
         InterlockedIncrement64(&devContext->TotalBypasses);
         return;
     }
@@ -660,7 +684,7 @@ ProxlynAleConnectRedirectClassifyV6(
     /*
      * ActiveRedirects is intentionally not incremented here because
      * FwpsFlowAssociateContext0 is unsupported at ALE_CONNECT_REDIRECT_V6;
-     * flow-closure tracking is deferred to TASK-M5-03.
+     * flow-closure tracking requires a companion ALE_ENDPOINT_CLOSURE_V4/V6 layer.
      */
     InterlockedIncrement64(&devContext->TotalRedirects);
 }

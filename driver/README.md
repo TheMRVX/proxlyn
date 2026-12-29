@@ -137,12 +137,14 @@ A foundational architectural requirement of WFP ALE redirection is the memory ow
 
 | File | Responsibility |
 | :--- | :--- |
-| `driver/ProxlynDrv/driver.h` | Callout GUIDs (`extern` declarations), `DEVICE_CONTEXT`, and KMDF lifecycle prototypes |
-| `driver/ProxlynDrv/driver.c` | `DriverEntry`, `ProxlynEvtDeviceAdd`, `ProxlynEvtDriverUnload`, and `ProxlynEvtIoDeviceControl` |
+| `driver/ProxlynDrv/driver.h` | Callout GUIDs (`extern` declarations), `DEVICE_CONTEXT` (including `PROXLYN_WATCHDOG_STATE Watchdog`), and KMDF lifecycle/file-handle prototypes |
+| `driver/ProxlynDrv/driver.c` | `DriverEntry`, `ProxlynEvtDeviceAdd`, `ProxlynEvtDriverUnload`, `ProxlynEvtIoDeviceControl` (heartbeat refresh on valid control IOCTLs), `ProxlynEvtDeviceFileCreate`, and `ProxlynEvtFileClose` |
 | `driver/ProxlynDrv/callout.h` | Declarations for `ProxlynSetGlobalDeviceContext`, `ProxlynRegisterCallouts`, `ProxlynUnregisterCallouts`, and IPv4/IPv6 ALE callbacks |
-| `driver/ProxlynDrv/callout.c` | Single GUID storage definitions (`<initguid.h>`), WFP callout registration/teardown, `ALE_CONNECT_REDIRECT_V4/V6` classify handlers, multi-tier loop prevention (`inMetaValues->redirectRecords`, PID, loopback), spinlock config snapshotting, `ExAllocatePool2`/`ExAllocatePoolWithTag` allocation, and underflow-safe `ActiveRedirects` decrement |
+| `driver/ProxlynDrv/callout.c` | Single GUID storage definitions (`<initguid.h>`), WFP callout registration/teardown, `ALE_CONNECT_REDIRECT_V4/V6` classify handlers, fail-open `ProxlynWatchdogShouldBypass` guard, multi-tier loop prevention (`inMetaValues->redirectRecords`, PID, loopback), spinlock config snapshotting, `ExAllocatePool2`/`ExAllocatePoolWithTag` allocation, and underflow-safe `ActiveRedirects` decrement |
+| `driver/ProxlynDrv/watchdog.h` | Lock-free `PROXLYN_WATCHDOG_STATE` layout, 8-byte alignment `C_ASSERT` checks, thresholds, and `_IRQL_requires_max_(DISPATCH_LEVEL)` / optional-pointer SAL prototypes |
+| `driver/ProxlynDrv/watchdog.c` | Non-paged fail-safe watchdog implementation: unmasked 64-bit monotonic millisecond clock, `StateEpoch`-guarded heartbeat recovery, underflow-safe close/complete CAS loops, and `>= MaxPendingRedirects` CAS reservation |
 | `driver/ProxlynDrv/shared_abi.h` | Shared 40-byte `PROXLYN_REDIRECT_CONTEXT` binary ABI and control IOCTLs |
-| `driver/ProxlynDrv/ProxlynDrv.vcxproj` | MSBuild/WDK project compiling `driver.c` and `callout.c` at `/W4 /WX` |
+| `driver/ProxlynDrv/ProxlynDrv.vcxproj` | MSBuild/WDK project compiling `callout.c`, `driver.c`, and `watchdog.c` at `/W4 /WX` |
 
 ---
 
