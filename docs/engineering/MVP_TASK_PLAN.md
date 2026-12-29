@@ -188,8 +188,8 @@ flowchart TD
   - Define `PROXLYN_REDIRECT_CONTEXT` in `driver/ProxlynDrv/shared_abi.h` matching `crates/proxlyn-windows/src/redirect_context.rs` byte-for-byte.
 - **Verification:** Local WDK MSBuild compilation check (when WDK is installed) + static header/ABI layout alignment check against `proxlyn-windows`.
 
-#### `TASK-M5-02`: Implement `ALE_CONNECT_REDIRECT_V4/V6` Callout & Loop Prevention
-- **Status:** `TODO`
+#### `TASK-M5-02` (**Issue [`#86`](https://github.com/TheMRVX/proxlyn/issues/86)**): Implement `ALE_CONNECT_REDIRECT_V4/V6` Callout & Loop Prevention
+- **Status:** `DONE` (Implemented in Issue [`#86`](https://github.com/TheMRVX/proxlyn/issues/86); WDK `/W4 /WX` build pending WDK-equipped environment)
 - **Issue Template:** `feat(driver): implement ALE_CONNECT_REDIRECT callouts and loop prevention`
 - **Labels:** `type:feature`, `area:driver`, `priority:p0`
 - **Depends On:** `TASK-M5-01`, `TASK-M4-01` (ABI alignment)

@@ -17,7 +17,6 @@
 #include <wdf.h>
 #include <fwpsk.h>
 #include <fwpmk.h>
-#include <initguid.h>
 
 #include "shared_abi.h"
 
@@ -91,74 +90,6 @@ EVT_WDF_DRIVER_DEVICE_ADD ProxlynEvtDeviceAdd;
 EVT_WDF_DRIVER_UNLOAD ProxlynEvtDriverUnload;
 
 EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL ProxlynEvtIoDeviceControl;
-
-/* ========================================================================= */
-/* WFP Callout Registration and Teardown                                     */
-/* ========================================================================= */
-
-NTSTATUS
-ProxlynRegisterCallouts(
-    _Inout_ PDEVICE_CONTEXT devContext
-);
-
-NTSTATUS
-ProxlynUnregisterCallouts(
-    _Inout_ PDEVICE_CONTEXT devContext
-);
-
-/* ========================================================================= */
-/* WFP ALE Connect Redirect Callout Functions (IPv4 & IPv6)                  */
-/* ========================================================================= */
-
-void NTAPI
-ProxlynAleConnectRedirectClassifyV4(
-    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
-    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
-    _Inout_opt_ void* layerData,
-    _In_opt_ const void* classifyContext,
-    _In_ const FWPS_FILTER1* filter,
-    _In_ UINT64 flowContext,
-    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
-);
-
-void NTAPI
-ProxlynAleConnectRedirectClassifyV6(
-    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
-    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
-    _Inout_opt_ void* layerData,
-    _In_opt_ const void* classifyContext,
-    _In_ const FWPS_FILTER1* filter,
-    _In_ UINT64 flowContext,
-    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
-);
-
-NTSTATUS NTAPI
-ProxlynAleConnectRedirectNotifyV4(
-    _In_ FWPS_CALLOUT_NOTIFY_TYPE notifyType,
-    _In_ const GUID* filterKey,
-    _Inout_ FWPS_FILTER1* filter
-);
-
-NTSTATUS NTAPI
-ProxlynAleConnectRedirectNotifyV6(
-    _In_ FWPS_CALLOUT_NOTIFY_TYPE notifyType,
-    _In_ const GUID* filterKey,
-    _Inout_ FWPS_FILTER1* filter
-);
-
-void NTAPI
-ProxlynAleConnectRedirectFlowDeleteV4(
-    _In_ UINT16 layerId,
-    _In_ UINT32 calloutId,
-    _In_ UINT64 flowContext
-);
-
-void NTAPI
-ProxlynAleConnectRedirectFlowDeleteV6(
-    _In_ UINT16 layerId,
-    _In_ UINT32 calloutId,
-    _In_ UINT64 flowContext
-);
 
 #ifdef __cplusplus
 }
