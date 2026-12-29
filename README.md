@@ -26,7 +26,7 @@ Proxlyn aims to send the TCP traffic of selected Windows applications through up
 | --- | --- |
 | SOCKS5 client (`RFC 1928` / `RFC 1929`) and `test-proxy` CLI | Working, tested in CI |
 | HTTP CONNECT client (`RFC 9110` / `RFC 9112`) | Working, tested in CI (`proxlyn-core` and `test-proxy --protocol http`) |
-| Rule engine (application, IP/CIDR, domain, port; first match wins) | Library API only; no config-file format or loader yet |
+| Rule engine (application, IP/CIDR, domain, port; first match wins) | Working, tested in CI with declarative TOML profile loader & atomic reload (`proxlyn-core`); pending CLI/service wiring |
 | Credential storage (Credential Manager and DPAPI backends) | Working (library) |
 | WFP redirect context / IOCTL wrappers | Working (library) |
 | Kernel callout driver (`ProxlynDrv.sys`) | Scaffold; does not redirect traffic; no signed build published |

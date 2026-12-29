@@ -10,7 +10,7 @@ All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-
 
 - **Milestone 1 (Completed):** Workspace layout (`proxlyn-core`, `proxlyn-cli`), `TargetAddr`, `ProxyError`, `ProxyConfig`, `ProxySecret` (zero-on-drop + redacted `Debug`), RFC 1928/1929 `Socks5Client`, interactive/stdin CLI auth, and deterministic mock SOCKS5 integration tests.
 - **Milestone 2 (Completed):** Deterministic sequential `RuleEngine`, `DestinationIdentity` (`IntentionalIp` vs `MissingHostname`), `HostnameObservation` trust boundaries, `ApplicationIdentity`, `ProxyRegistry`, atomic config validation, and `decide_proxy_failure`.
-- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), Milestone 4 (`TASK-M4-01` [`#38`](https://github.com/TheMRVX/proxlyn/issues/38), `TASK-M4-02` [`#78`](https://github.com/TheMRVX/proxlyn/issues/78), `TASK-M4-03` [`#80`](https://github.com/TheMRVX/proxlyn/issues/80)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), and `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)) have since been completed (see Section 3).
+- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), Milestone 4 (`TASK-M4-01` [`#38`](https://github.com/TheMRVX/proxlyn/issues/38), `TASK-M4-02` [`#78`](https://github.com/TheMRVX/proxlyn/issues/78), `TASK-M4-03` [`#80`](https://github.com/TheMRVX/proxlyn/issues/80)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)), and `TASK-M6-02` ([`#82`](https://github.com/TheMRVX/proxlyn/issues/82)) have since been completed (see Section 3).
 
 ---
 
@@ -242,8 +242,8 @@ flowchart TD
     - Return secrets strictly as `proxlyn_core::ProxySecret` (zero-on-drop, redacted `Debug`), zeroing raw Win32 buffers before `CredFree` / `LocalFree`.
 - **Verification:** Unit & Windows integration tests verifying store/read/delete round-trip using a test-scoped target prefix and cleaning up test credentials on drop.
 
-#### `TASK-M6-02`: Implement TOML Profile Configuration Loader & Atomic Policy Reload
-- **Status:** `TODO`
+#### `TASK-M6-02` (**Issue [`#82`](https://github.com/TheMRVX/proxlyn/issues/82)**): Implement TOML Profile Configuration Loader & Atomic Policy Reload
+- **Status:** `DONE` (Implemented in `crates/proxlyn-core/src/config.rs`, Issue [`#82`](https://github.com/TheMRVX/proxlyn/issues/82))
 - **Issue Template:** `feat(core): implement declarative TOML profile loader and credential reference resolution`
 - **Labels:** `type:feature`, `area:core`, `priority:p0`
 - **Depends On:** `TASK-M6-01` (for `credential_ref` trait/integration)

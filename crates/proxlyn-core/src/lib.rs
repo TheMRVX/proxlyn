@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 pub mod address;
+pub mod config;
 pub mod error;
 pub mod http_connect;
 pub mod identity;
@@ -14,6 +15,12 @@ pub mod rule;
 pub mod socks5;
 
 pub use address::TargetAddr;
+pub use config::{
+    load_rule_engine_from_file, load_rule_engine_from_str, reload_rule_engine_from_file,
+    reload_rule_engine_from_str, CompiledProfile, ConfigError, CredentialResolver,
+    NoopCredentialResolver, PolicyConfig, PortSpec, ProfileConfig, ProxyProfileEntry,
+    RuleProfileEntry, CURRENT_SCHEMA_VERSION, MAX_CONFIG_FILE_BYTES,
+};
 pub use error::ProxyError;
 pub use http_connect::HttpConnectClient;
 pub use identity::{

@@ -990,6 +990,31 @@ impl RuleEngine {
         Ok(())
     }
 
+    /// Atomically replaces the proxy registry, routing policy, and ruleset.
+    ///
+    /// Validates the entire candidate configuration before applying. If validation fails,
+    /// the active registry, policy, and ruleset remain completely intact and unmodified.
+    pub fn apply_configuration(
+        &mut self,
+        proxy_registry: ProxyRegistry,
+        policy: RoutingPolicy,
+        rules: Vec<Rule>,
+    ) -> Result<(), RuleValidationError> {
+        policy.validate(&proxy_registry)?;
+        for rule in &rules {
+            rule.validate(Some(&proxy_registry))?;
+        }
+        self.proxy_registry = proxy_registry;
+        self.policy = policy;
+        self.rules = rules;
+        Ok(())
+    }
+
+    /// Returns a slice of the active ordered rules.
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
     /// Returns a reference to the active routing policy.
     pub fn policy(&self) -> &RoutingPolicy {
         &self.policy
