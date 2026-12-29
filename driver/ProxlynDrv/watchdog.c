@@ -9,10 +9,11 @@
  *
  * WDK COMPATIBILITY:
  * - No ALLOC_PRAGMA PAGE directives are used; all code resides in non-paged text.
- * - Compiled cleanly with /W4 /WX and /analyze (PREfast).
+ * - Designed to compile cleanly with /W4 /WX and /analyze (PREfast); WDK build pending.
  * - Uses only documented WDK routines: KeQueryTickCount, KeQueryTimeIncrement,
- *   RtlZeroMemory, InterlockedCompareExchange, InterlockedExchange64,
- *   InterlockedIncrement, InterlockedIncrement64.
+ *   RtlZeroMemory, InterlockedCompareExchange, InterlockedCompareExchange64,
+ *   InterlockedExchange, InterlockedExchange64, InterlockedIncrement,
+ *   InterlockedIncrement64.
  *
  * Clean-Room Implementation aligned with Microsoft WDK/WFP documentation and
  * ADR-0002 (fail-open resilience).
@@ -25,16 +26,19 @@
 /* ========================================================================= */
 
 /**
- * Returns a monotonic millisecond timestamp derived from the kernel tick count.
+ * Returns an unmasked 64-bit monotonic millisecond timestamp derived from the
+ * kernel tick count.
  *
  * SAFETY & OVERFLOW INVARIANT:
  * - Splits KeQueryTimeIncrement() (100-ns units per tick) into whole
  *   milliseconds and sub-millisecond remainder to avoid intermediate 64-bit
  *   multiplication overflow across long uptimes.
- * - Masks the sign bit so the returned value is always non-negative.
+ * - Preserves all 64 bits so modular unsigned differences remain exact across
+ *   both the 63-bit boundary (0x7FFFFFFFFFFFFFFF -> 0x8000000000000000) and
+ *   full 64-bit wraparound (0xFFFFFFFFFFFFFFFF -> 0).
  * - Safe at IRQL <= DISPATCH_LEVEL on all supported Windows x64 versions.
  */
-static LONG64
+static ULONGLONG
 ProxlynQueryMonotonicMs(
     VOID
 )
@@ -44,7 +48,6 @@ ProxlynQueryMonotonicMs(
     ULONGLONG inc100ns;
     ULONGLONG msPerTick;
     ULONGLONG rem100ns;
-    ULONGLONG ms;
 
     KeQueryTickCount(&tickCount);
     ticks    = (ULONGLONG)tickCount.QuadPart;
@@ -52,26 +55,28 @@ ProxlynQueryMonotonicMs(
 
     msPerTick = inc100ns / 10000ULL;
     rem100ns  = inc100ns % 10000ULL;
-    ms        = (ticks * msPerTick) + ((ticks * rem100ns) / 10000ULL);
 
-    return (LONG64)(ms & 0x7FFFFFFFFFFFFFFFULL);
+    return (ticks * msPerTick) + ((ticks * rem100ns) / 10000ULL);
 }
 
 /**
- * Computes non-negative monotonic elapsed milliseconds between two samples.
+ * Computes non-negative monotonic elapsed milliseconds between two unmasked
+ * 64-bit tick samples using modular arithmetic.
  *
  * Handles cross-CPU observation skew (where another core refreshes
- * LastHeartbeatTickMs after the caller sampled nowMs) and 63-bit wraparound
- * safely by returning 0 whenever the signed unsigned-difference is negative.
+ * LastHeartbeatTickMs after the caller sampled nowMs) by returning 0 when the
+ * unsigned difference lies in the upper half-range (>= 2^63), while still
+ * computing exact deltas across both bit-63 crossings and full 64-bit
+ * wraparound.
  */
 static ULONGLONG
 ProxlynElapsedMs(
-    _In_ LONG64 nowMs,
-    _In_ LONG64 thenMs
+    _In_ ULONGLONG nowMs,
+    _In_ ULONGLONG thenMs
 )
 {
-    const LONG64 delta = (LONG64)((ULONGLONG)nowMs - (ULONGLONG)thenMs);
-    return (delta > 0LL) ? (ULONGLONG)delta : 0ULL;
+    const ULONGLONG delta = nowMs - thenMs;
+    return (delta < 0x8000000000000000ULL) ? delta : 0ULL;
 }
 
 /**
@@ -79,7 +84,7 @@ ProxlynElapsedMs(
  */
 static __forceinline LONG
 ProxlynAtomicReadLong(
-    _In_ volatile LONG* target
+    _Inout_ volatile LONG* target
 )
 {
     return InterlockedCompareExchange(target, 0L, 0L);
@@ -90,15 +95,15 @@ ProxlynAtomicReadLong(
  */
 static __forceinline LONG64
 ProxlynAtomicReadLong64(
-    _In_ volatile LONG64* target
+    _Inout_ volatile LONG64* target
 )
 {
     return InterlockedCompareExchange64(target, 0LL, 0LL);
 }
 
 /**
- * Latches fail-safe bypass mode and increments FailSafeTrips strictly once
- * on the 0 -> 1 transition.
+ * Latches fail-safe bypass mode, advances StateEpoch, and increments
+ * FailSafeTrips strictly once on the 0 -> 1 transition.
  */
 static VOID
 ProxlynLatchFailSafeBypass(
@@ -106,6 +111,7 @@ ProxlynLatchFailSafeBypass(
 )
 {
     if (InterlockedCompareExchange(&watchdog->FailSafeBypassActive, 1L, 0L) == 0L) {
+        InterlockedIncrement(&watchdog->StateEpoch);
         InterlockedIncrement64(&watchdog->FailSafeTrips);
     }
 }
@@ -114,17 +120,19 @@ ProxlynLatchFailSafeBypass(
 /* Public Watchdog Interface                                                 */
 /* ========================================================================= */
 
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogInit(
-    _Out_ PPROXLYN_WATCHDOG_STATE watchdog,
-    _In_  ULONG                   heartbeatTimeoutMs,
-    _In_  LONG                    maxPendingRedirects
+    _Out_opt_ PPROXLYN_WATCHDOG_STATE watchdog,
+    _In_      ULONG                   heartbeatTimeoutMs,
+    _In_      LONG                    maxPendingRedirects
 )
 {
     if (watchdog == NULL) {
         return;
     }
 
+    /* Zeroes counters, LastHeartbeatTickMs, StateEpoch, and FailSafeTrips. */
     RtlZeroMemory(watchdog, sizeof(PROXLYN_WATCHDOG_STATE));
 
     watchdog->HeartbeatTimeoutMs = (heartbeatTimeoutMs > 0U)
@@ -135,21 +143,17 @@ ProxlynWatchdogInit(
         ? maxPendingRedirects
         : PROXLYN_WATCHDOG_DEFAULT_MAX_PENDING_REDIRECTS;
 
-    watchdog->ServiceHandleCount   = 0L;
-    watchdog->PendingRedirects     = 0L;
-    watchdog->LastHeartbeatTickMs  = 0LL;
-    watchdog->FailSafeTrips        = 0LL;
-
     /* Start fail-safe until user-mode opens a handle and sends a heartbeat. */
     InterlockedExchange(&watchdog->FailSafeBypassActive, 1L);
 }
 
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnServiceOpen(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 )
 {
-    LONG64 nowMs;
+    ULONGLONG nowMs;
 
     if (watchdog == NULL) {
         return;
@@ -157,16 +161,18 @@ ProxlynWatchdogOnServiceOpen(
 
     /* Record fresh heartbeat BEFORE publishing the incremented handle count. */
     nowMs = ProxlynQueryMonotonicMs();
-    InterlockedExchange64(&watchdog->LastHeartbeatTickMs, nowMs);
+    InterlockedExchange64(&watchdog->LastHeartbeatTickMs, (LONG64)nowMs);
     InterlockedIncrement(&watchdog->ServiceHandleCount);
 }
 
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnHeartbeat(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 )
 {
-    LONG64 nowMs;
+    LONG epochBefore;
+    ULONGLONG nowMs;
     LONG handleCount;
     LONG pendingCount;
 
@@ -174,20 +180,36 @@ ProxlynWatchdogOnHeartbeat(
         return;
     }
 
-    nowMs = ProxlynQueryMonotonicMs();
-    InterlockedExchange64(&watchdog->LastHeartbeatTickMs, nowMs);
+    epochBefore = ProxlynAtomicReadLong(&watchdog->StateEpoch);
+    nowMs       = ProxlynQueryMonotonicMs();
+    InterlockedExchange64(&watchdog->LastHeartbeatTickMs, (LONG64)nowMs);
 
     handleCount  = ProxlynAtomicReadLong(&watchdog->ServiceHandleCount);
     pendingCount = ProxlynAtomicReadLong(&watchdog->PendingRedirects);
 
-    if (handleCount > 0L && pendingCount < watchdog->MaxPendingRedirects) {
-        InterlockedExchange(&watchdog->FailSafeBypassActive, 0L);
+    if (handleCount > 0L &&
+        pendingCount < watchdog->MaxPendingRedirects &&
+        ProxlynAtomicReadLong(&watchdog->StateEpoch) == epochBefore &&
+        ProxlynAtomicReadLong(&watchdog->FailSafeBypassActive) != 0L) {
+        if (InterlockedCompareExchange(&watchdog->FailSafeBypassActive, 0L, 1L) == 1L) {
+            /*
+             * Re-verify liveness, capacity, and epoch after clearing bypass so a
+             * stale heartbeat cannot leave bypass cleared after a concurrent
+             * close or overload trip.
+             */
+            if (ProxlynAtomicReadLong(&watchdog->ServiceHandleCount) <= 0L ||
+                ProxlynAtomicReadLong(&watchdog->PendingRedirects) >= watchdog->MaxPendingRedirects ||
+                ProxlynAtomicReadLong(&watchdog->StateEpoch) != epochBefore) {
+                ProxlynLatchFailSafeBypass(watchdog);
+            }
+        }
     }
 }
 
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnServiceClose(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 )
 {
     if (watchdog == NULL) {
@@ -206,6 +228,7 @@ ProxlynWatchdogOnServiceClose(
                 current - 1L,
                 current) == current) {
             if (current == 1L) {
+                InterlockedIncrement(&watchdog->StateEpoch);
                 ProxlynLatchFailSafeBypass(watchdog);
             }
             return;
@@ -213,15 +236,16 @@ ProxlynWatchdogOnServiceClose(
     }
 }
 
+_IRQL_requires_max_(DISPATCH_LEVEL)
 BOOLEAN
 ProxlynWatchdogShouldBypass(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 )
 {
     LONG handleCount;
     LONG pendingCount;
-    LONG64 lastTickMs;
-    LONG64 nowMs;
+    ULONGLONG lastTickMs;
+    ULONGLONG nowMs;
     ULONGLONG elapsedMs;
 
     if (watchdog == NULL) {
@@ -240,7 +264,7 @@ ProxlynWatchdogShouldBypass(
         return TRUE;
     }
 
-    lastTickMs = ProxlynAtomicReadLong64(&watchdog->LastHeartbeatTickMs);
+    lastTickMs = (ULONGLONG)ProxlynAtomicReadLong64(&watchdog->LastHeartbeatTickMs);
     nowMs      = ProxlynQueryMonotonicMs();
     elapsedMs  = ProxlynElapsedMs(nowMs, lastTickMs);
 
@@ -256,13 +280,12 @@ ProxlynWatchdogShouldBypass(
     return FALSE;
 }
 
+_IRQL_requires_max_(DISPATCH_LEVEL)
 BOOLEAN
 ProxlynWatchdogTryEnterRedirect(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 )
 {
-    LONG pendingAfter;
-
     if (watchdog == NULL) {
         return FALSE;
     }
@@ -271,26 +294,38 @@ ProxlynWatchdogTryEnterRedirect(
         return FALSE;
     }
 
-    pendingAfter = InterlockedIncrement(&watchdog->PendingRedirects);
-    if (pendingAfter <= 0L || pendingAfter > watchdog->MaxPendingRedirects) {
-        ProxlynWatchdogOnRedirectComplete(watchdog);
-        ProxlynLatchFailSafeBypass(watchdog);
-        return FALSE;
-    }
+    for (;;) {
+        const LONG current = ProxlynAtomicReadLong(&watchdog->PendingRedirects);
 
-    /* Guard against a concurrent close/timeout latching bypass mid-increment. */
-    if (ProxlynAtomicReadLong(&watchdog->FailSafeBypassActive) != 0L ||
-        ProxlynAtomicReadLong(&watchdog->ServiceHandleCount) <= 0L) {
-        ProxlynWatchdogOnRedirectComplete(watchdog);
-        return FALSE;
-    }
+        if (current < 0L || current >= watchdog->MaxPendingRedirects) {
+            ProxlynLatchFailSafeBypass(watchdog);
+            return FALSE;
+        }
 
-    return TRUE;
+        if (ProxlynAtomicReadLong(&watchdog->FailSafeBypassActive) != 0L ||
+            ProxlynAtomicReadLong(&watchdog->ServiceHandleCount) <= 0L) {
+            return FALSE;
+        }
+
+        if (InterlockedCompareExchange(
+                &watchdog->PendingRedirects,
+                current + 1L,
+                current) == current) {
+            /* Guard against a concurrent close/timeout/overload latching bypass mid-CAS. */
+            if (ProxlynAtomicReadLong(&watchdog->FailSafeBypassActive) != 0L ||
+                ProxlynAtomicReadLong(&watchdog->ServiceHandleCount) <= 0L) {
+                ProxlynWatchdogOnRedirectComplete(watchdog);
+                return FALSE;
+            }
+            return TRUE;
+        }
+    }
 }
 
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnRedirectComplete(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 )
 {
     if (watchdog == NULL) {

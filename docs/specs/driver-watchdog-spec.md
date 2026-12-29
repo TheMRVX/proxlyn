@@ -24,23 +24,23 @@ stateDiagram-v2
     BYPASS_NO_SERVICE --> BYPASS_NO_SERVICE: ServiceHandleCount == 0
     BYPASS_NO_SERVICE --> ACTIVE: OnServiceOpen() + OnHeartbeat()
     ACTIVE --> BYPASS_NO_SERVICE: OnServiceClose() [count == 0]
-    ACTIVE --> BYPASS_HEARTBEAT_TIMEOUT: elapsed > HeartbeatTimeoutMs
-    ACTIVE --> BYPASS_PENDING_OVERLOAD: PendingRedirects >= MaxPendingRedirects
-    BYPASS_HEARTBEAT_TIMEOUT --> ACTIVE: OnHeartbeat() [handle > 0 and pending < max]
-    BYPASS_PENDING_OVERLOAD --> ACTIVE: OnHeartbeat() [handle > 0 and pending < max]
+    ACTIVE --> BYPASS_HEARTBEAT_TIMEOUT: elapsed exceeds HeartbeatTimeoutMs
+    ACTIVE --> BYPASS_PENDING_OVERLOAD: PendingRedirects reaches MaxPendingRedirects
+    BYPASS_HEARTBEAT_TIMEOUT --> ACTIVE: OnHeartbeat() [handle active and below max]
+    BYPASS_PENDING_OVERLOAD --> ACTIVE: OnHeartbeat() [handle active and below max]
     BYPASS_HEARTBEAT_TIMEOUT --> BYPASS_NO_SERVICE: OnServiceClose() [count == 0]
     BYPASS_PENDING_OVERLOAD --> BYPASS_NO_SERVICE: OnServiceClose() [count == 0]
 ```
 
 ## 3. Data Model & Concurrency Contract
 
-- **Structure:** `PROXLYN_WATCHDOG_STATE` (must reside in non-paged memory, e.g., `DEVICE_CONTEXT`).
+- **Structure:** `PROXLYN_WATCHDOG_STATE` (must reside in non-paged memory, e.g., `DEVICE_CONTEXT`), with `C_ASSERT` checks enforcing 8-byte alignment for `LastHeartbeatTickMs` and `FailSafeTrips`. Includes monotonic `StateEpoch` (incremented on `0 -> 1` bypass latches and when `ServiceHandleCount` drops to `0`) so stale heartbeats cannot leave bypass cleared after concurrent close or overload races.
 - **Defaults:**
   - `PROXLYN_WATCHDOG_DEFAULT_HEARTBEAT_TIMEOUT_MS = 15000U`
   - `PROXLYN_WATCHDOG_DEFAULT_MAX_PENDING_REDIRECTS = 2048L`
-- **IRQL Constraint:** All public and internal functions are non-paged and safe at `IRQL <= DISPATCH_LEVEL`.
+- **IRQL Constraint:** All public functions carry `_IRQL_requires_max_(DISPATCH_LEVEL)` and optional pointer SAL annotations (`_Out_opt_` for `ProxlynWatchdogInit`, `_Inout_opt_` for all other public APIs). All public and internal functions are non-paged and safe at `IRQL <= DISPATCH_LEVEL`.
 - **Synchronization:** Zero locks. Uses `InterlockedCompareExchange`, `InterlockedCompareExchange64`, `InterlockedExchange`, `InterlockedExchange64`, `InterlockedIncrement`, and `InterlockedIncrement64`.
-- **Monotonic Clock:** Derived from `KeQueryTickCount` and `KeQueryTimeIncrement`, splitting whole milliseconds and remainder to avoid intermediate 64-bit multiplication overflow and handling cross-CPU skew/wraparound safely.
+- **Monotonic Clock:** Unmasked 64-bit millisecond counter derived from `KeQueryTickCount` and `KeQueryTimeIncrement`, splitting whole milliseconds and remainder to avoid intermediate 64-bit multiplication overflow and computing modular unsigned elapsed time safely across both bit-63 crossings, full 64-bit wraparound, and cross-CPU observation skew.
 
 ## 4. Acceptance Criteria (`AC-ID` Table)
 
@@ -51,9 +51,12 @@ stateDiagram-v2
 | AC-WDG-003 | P0 | Happy | Call `ProxlynWatchdogTryEnterRedirect` when active, then `ProxlynWatchdogOnRedirectComplete` | Slot reserved (`TRUE`, `PendingRedirects == 1`), then released back to `0` | Code review + VM checklist |
 | AC-WDG-004 | P0 | Boundary/Error | Call `ProxlynWatchdogOnServiceClose` until `ServiceHandleCount` reaches `0` (and repeat once more) | Count never underflows below `0`; `FailSafeBypassActive` latches `1`; `FailSafeTrips` increments only on `0 -> 1` transition | Code review + VM crash test checklist |
 | AC-WDG-005 | P0 | Boundary/Error | Elapsed monotonic time since `LastHeartbeatTickMs` exceeds `HeartbeatTimeoutMs` | `ProxlynWatchdogShouldBypass` latches `FailSafeBypassActive = 1`, increments `FailSafeTrips` once, returns `TRUE` | Code review + VM heartbeat timeout test |
-| AC-WDG-006 | P0 | Boundary/Error | `PendingRedirects` reaches or exceeds `MaxPendingRedirects` | `ProxlynWatchdogTryEnterRedirect` rolls back over-limit increment, latches `FailSafeBypassActive = 1`, returns `FALSE` | Code review + VM overload test |
+| AC-WDG-006 | P0 | Boundary/Error | `PendingRedirects` reaches or exceeds `MaxPendingRedirects` (`>= MaxPendingRedirects`) | Both `ProxlynWatchdogShouldBypass` and `ProxlynWatchdogTryEnterRedirect` enforce the same `>= MaxPendingRedirects` boundary; `TryEnterRedirect` uses a lock-free CAS loop that refuses the request without overshooting `MaxPendingRedirects` or wrapping `LONG_MAX`, latches `FailSafeBypassActive = 1`, and returns `FALSE` | Code review + VM overload test |
 | AC-WDG-007 | P0 | Negative | Pass `NULL` watchdog pointer to any public function | No crash/bugcheck; `ShouldBypass(NULL)` returns `TRUE`; `TryEnterRedirect(NULL)` returns `FALSE` | Static audit + `/analyze` |
 | AC-WDG-008 | P1 | Negative | Call `ProxlynWatchdogOnRedirectComplete` when `PendingRedirects == 0` | Counter remains `0` (underflow-safe CAS loop) | Code review + VM Verifier run |
+
+> [!NOTE]
+> Automated kernel-mode tests require the Windows Driver Kit (WDK) toolchain and an isolated Windows VM. Current validation covers standalone header/contract review only; host-shim and VM verification remain deferred under `T-05` / `T-06`.
 
 ## 5. Integration Scope (Deferred)
 

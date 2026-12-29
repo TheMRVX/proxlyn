@@ -30,7 +30,7 @@ Operational runbook for building, statically analyzing, test-signing, installing
 
 ## 2. Build & Static Analysis
 
-Run from a **Developer Command Prompt for VS 2022 (x64)** with WDK integration installed:
+Run from a **Developer PowerShell for VS 2022 (x64)** with WDK integration installed:
 
 ```powershell
 # Debug x64 build
@@ -55,7 +55,7 @@ msbuild driver\ProxlynDrv\ProxlynDrv.vcxproj `
 SDV validates KMDF/WFP contract rules (IRQL transitions, pool ownership, synchronization) prior to VM execution:
 
 ```powershell
-# From the directory containing ProxlynDrv.vcxproj
+# From the repository root
 msbuild driver\ProxlynDrv\ProxlynDrv.vcxproj /t:sdv /p:Inputs="/check:*" /p:Configuration=Release /p:Platform=x64
 ```
 
@@ -79,7 +79,7 @@ Restart-Computer
 
 Configure Driver Verifier **before** starting `ProxlynDrv.sys` so all pool allocations, IRQL checks, and I/O paths are audited from the first instruction.
 
-The standard preset enables:
+The standard preset includes:
 - **Special Pool** (catches buffer overruns/underruns and use-after-free)
 - **Pool Tracking** (verifies zero leaked `'NlxP'` allocations on unload)
 - **Force IRQL Checking** (catches illegal pageable memory access at `IRQL >= DISPATCH_LEVEL`)
@@ -93,10 +93,10 @@ verifier /standard /driver ProxlynDrv.sys
 Restart-Computer
 ```
 
-Verify active settings after reboot:
+Verify active settings after reboot (and inspect runtime violations via WinDbg and Windows Event Viewer):
 
 ```powershell
-verifier /querysettings
+verifier /query
 ```
 
 ## 5. Service Lifecycle Commands
@@ -104,8 +104,8 @@ verifier /querysettings
 Copy `ProxlynDrv.sys` (and `ProxlynDrv.inf` if installing via INF) into `C:\ProxlynTest\` inside the VM, then manage the kernel service with `sc.exe`:
 
 ```powershell
-# Create demand-start kernel service
-sc.exe create ProxlynDrv type= kernel start= demand binPath= "C:\ProxlynTest\ProxlynDrv.sys"
+# Create demand-start kernel service (depends on BFE per ProxlynDrv.inf and ADR-0002)
+sc.exe create ProxlynDrv type= kernel start= demand depend= BFE binPath= "C:\ProxlynTest\ProxlynDrv.sys"
 
 # Start the driver
 sc.exe start ProxlynDrv
@@ -127,12 +127,15 @@ sc.exe delete ProxlynDrv
 
 Execute each scenario while running a continuous connectivity probe (e.g., `curl.exe -I https://example.org` or a local VM HTTP server) and confirm host networking stays reachable with zero BSODs.
 
+> [!NOTE]
+> `PROXLYN_DRIVER_STATS` does not yet expose `FailSafeBypassActive` or `FailSafeTrips`. Inspect those fields inside `DEVICE_CONTEXT` via **WinDbg** when executing the checklist below.
+
 - [ ] **Startup Without Service:** Start `ProxlynDrv` with no `proxlyn-service.exe` running. Watchdog remains in `BYPASS_NO_SERVICE` (`FailSafeBypassActive = 1`); outbound TCP connects succeed directly.
-- [ ] **Abrupt Service Termination:** Start `proxlyn-service.exe`, confirm active redirection, then kill it via Task Manager or `Stop-Process -Name proxlyn-service -Force`. Verify handle closure decrements `ServiceHandleCount` to `0`, latches `FailSafeBypassActive = 1`, increments `FailSafeTrips`, and host networking remains reachable.
+- [ ] **Abrupt Service Termination:** Start `proxlyn-service.exe`, confirm active redirection, then kill it via Task Manager or `Stop-Process -Name proxlyn-service -Force`. Verify via WinDbg that handle closure decrements `ServiceHandleCount` to `0`, latches `FailSafeBypassActive = 1`, increments `FailSafeTrips`, and host networking remains reachable.
 - [ ] **Heartbeat Timeout Expiry:** Pause or block the heartbeat IOCTL loop (e.g., debugger breakpoint on `proxlyn-service.exe`) for longer than `PROXLYN_WATCHDOG_DEFAULT_HEARTBEAT_TIMEOUT_MS` (15 s). Confirm `ProxlynWatchdogShouldBypass` latches bypass on the next connection attempt without deadlock or BSOD.
-- [ ] **Pending Redirects Cap (Overload):** Generate concurrent outbound TCP connections exceeding `PROXLYN_WATCHDOG_DEFAULT_MAX_PENDING_REDIRECTS` (2048) while the service is stalled. Confirm `ProxlynWatchdogTryEnterRedirect` returns `FALSE`, latches bypass, and prevents pool exhaustion.
-- [ ] **Recovery After Restart:** Restart `proxlyn-service.exe` after a fail-safe trip. Confirm a fresh handle open plus heartbeat clears `FailSafeBypassActive` to `0` once `PendingRedirects < MaxPendingRedirects`.
-- [ ] **Clean Unload Under Verifier:** Run `sc.exe stop ProxlynDrv` after all stress tests. Confirm `verifier /querysettings` remains clean and zero bugchecks occur.
+- [ ] **Pending Redirects Cap (Overload):** Generate concurrent outbound TCP connections reaching `PROXLYN_WATCHDOG_DEFAULT_MAX_PENDING_REDIRECTS` (2048) while the service is stalled. Confirm `ProxlynWatchdogTryEnterRedirect` returns `FALSE`, latches bypass without overshooting `MaxPendingRedirects`, and prevents pool exhaustion.
+- [ ] **Recovery After Restart:** Restart `proxlyn-service.exe` after a fail-safe trip. Confirm via WinDbg that a fresh handle open plus heartbeat clears `FailSafeBypassActive` to `0` once `PendingRedirects < MaxPendingRedirects`.
+- [ ] **Clean Unload Under Verifier:** Run `sc.exe stop ProxlynDrv` after all stress tests. Confirm `verifier /query` shows clean settings and zero bugchecks or violations appear in WinDbg or Windows Event Viewer.
 
 ## 7. Teardown & Cleanup
 
@@ -157,4 +160,4 @@ Record completed VM verification runs below before promoting a driver build.
 
 | Date (UTC) | Operator | VM OS Build | WDK Version | Driver Git SHA | Build (`/W4 /WX`) | PREfast / SDV | Verifier Clean | Fail-Open Crash Tests | Unload Leak-Free | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | [ ] Pass | [ ] Pass | [ ] Pass | [ ] Pass | [ ] Pass | _Pending VM execution_ |
+| _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Pending | Pending | Pending | Pending | Pending | _Pending VM execution_ |

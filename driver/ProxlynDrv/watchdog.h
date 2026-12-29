@@ -85,9 +85,24 @@ typedef struct _PROXLYN_WATCHDOG_STATE {
     /** Non-zero when fail-safe bypass mode is latched (all flows pass through). */
     volatile LONG   FailSafeBypassActive;
 
+    /**
+     * Monotonic epoch bumped whenever fail-safe bypass latches (0 -> 1) or
+     * ServiceHandleCount drops to 0. Prevents stale heartbeats from clearing
+     * bypass after a concurrent close or overload trip.
+     */
+    volatile LONG   StateEpoch;
+
     /** Cumulative count of 0 -> 1 transitions into fail-safe bypass mode. */
     volatile LONG64 FailSafeTrips;
 } PROXLYN_WATCHDOG_STATE, *PPROXLYN_WATCHDOG_STATE;
+
+#ifndef C_ASSERT
+#define C_ASSERT(predicate) typedef char __C_ASSERT__[(predicate) ? 1 : -1]
+#endif
+
+/* Ensure 64-bit interlocked fields remain naturally 8-byte aligned. */
+C_ASSERT((FIELD_OFFSET(PROXLYN_WATCHDOG_STATE, LastHeartbeatTickMs) % 8) == 0);
+C_ASSERT((FIELD_OFFSET(PROXLYN_WATCHDOG_STATE, FailSafeTrips) % 8) == 0);
 
 /* ========================================================================= */
 /* Watchdog Operations (All safe at IRQL <= DISPATCH_LEVEL)                  */
@@ -104,11 +119,12 @@ typedef struct _PROXLYN_WATCHDOG_STATE {
  * - If maxPendingRedirects <= 0, PROXLYN_WATCHDOG_DEFAULT_MAX_PENDING_REDIRECTS is used.
  * - Safe against NULL watchdog pointer (no-op).
  */
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogInit(
-    _Out_ PPROXLYN_WATCHDOG_STATE watchdog,
-    _In_  ULONG                   heartbeatTimeoutMs,
-    _In_  LONG                    maxPendingRedirects
+    _Out_opt_ PPROXLYN_WATCHDOG_STATE watchdog,
+    _In_      ULONG                   heartbeatTimeoutMs,
+    _In_      LONG                    maxPendingRedirects
 );
 
 /**
@@ -120,9 +136,10 @@ ProxlynWatchdogInit(
  *   concurrent classify threads never observe an open handle with a stale tick.
  * - Safe against NULL watchdog pointer (no-op).
  */
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnServiceOpen(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 );
 
 /**
@@ -131,13 +148,16 @@ ProxlynWatchdogOnServiceOpen(
  * SAFETY & IRQL:
  * - IRQL: <= DISPATCH_LEVEL.
  * - Updates LastHeartbeatTickMs to the current monotonic millisecond tick.
- * - Clears FailSafeBypassActive only when ServiceHandleCount > 0 and
- *   PendingRedirects < MaxPendingRedirects.
+ * - Clears FailSafeBypassActive only when ServiceHandleCount > 0,
+ *   PendingRedirects < MaxPendingRedirects, and StateEpoch is unchanged
+ *   across the transition; re-checks and re-latches on concurrent close or
+ *   overload races.
  * - Safe against NULL watchdog pointer (no-op).
  */
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnHeartbeat(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 );
 
 /**
@@ -147,13 +167,15 @@ ProxlynWatchdogOnHeartbeat(
  * - IRQL: <= DISPATCH_LEVEL.
  * - Uses an underflow-safe InterlockedCompareExchange loop so
  *   ServiceHandleCount never drops below 0.
- * - When the handle count reaches 0, latches FailSafeBypassActive = 1 and
- *   increments FailSafeTrips on the 0 -> 1 transition.
+ * - When the handle count reaches 0, bumps StateEpoch, latches
+ *   FailSafeBypassActive = 1, and increments FailSafeTrips on the 0 -> 1
+ *   transition.
  * - Safe against NULL watchdog pointer (no-op).
  */
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnServiceClose(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 );
 
 /**
@@ -167,9 +189,10 @@ ProxlynWatchdogOnServiceClose(
  * - Latches FailSafeBypassActive = 1 and increments FailSafeTrips ONLY on the
  *   0 -> 1 transition via InterlockedCompareExchange.
  */
+_IRQL_requires_max_(DISPATCH_LEVEL)
 BOOLEAN
 ProxlynWatchdogShouldBypass(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 );
 
 /**
@@ -177,17 +200,21 @@ ProxlynWatchdogShouldBypass(
  *
  * SAFETY & IRQL:
  * - IRQL: <= DISPATCH_LEVEL (hot path inside WFP classifyFn).
- * - Checks ProxlynWatchdogShouldBypass first; if active, atomically increments
- *   PendingRedirects and verifies the cap and handle/bypass state.
- * - If the increment exceeds MaxPendingRedirects or a race tripped fail-safe,
- *   rolls back the slot via ProxlynWatchdogOnRedirectComplete, latches fail-safe
- *   when overloaded, and returns FALSE.
+ * - Checks ProxlynWatchdogShouldBypass first; then uses a lock-free CAS loop
+ *   on PendingRedirects to reserve a slot only when
+ *   PendingRedirects < MaxPendingRedirects (never overshooting
+ *   MaxPendingRedirects or risking LONG_MAX wrap).
+ * - If PendingRedirects >= MaxPendingRedirects (or < 0), latches fail-safe
+ *   bypass and returns FALSE without modifying PendingRedirects.
+ * - If a concurrent close/timeout/overload latches bypass mid-CAS, rolls back
+ *   the slot via ProxlynWatchdogOnRedirectComplete and returns FALSE.
  * - Callers that receive TRUE MUST call ProxlynWatchdogOnRedirectComplete
  *   exactly once when the flow terminates or fails before apply.
  */
+_IRQL_requires_max_(DISPATCH_LEVEL)
 BOOLEAN
 ProxlynWatchdogTryEnterRedirect(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 );
 
 /**
@@ -199,9 +226,10 @@ ProxlynWatchdogTryEnterRedirect(
  *   never drops below 0 even under duplicate cleanup notifications.
  * - Safe against NULL watchdog pointer (no-op).
  */
+_IRQL_requires_max_(DISPATCH_LEVEL)
 VOID
 ProxlynWatchdogOnRedirectComplete(
-    _Inout_ PPROXLYN_WATCHDOG_STATE watchdog
+    _Inout_opt_ PPROXLYN_WATCHDOG_STATE watchdog
 );
 
 #ifdef __cplusplus
