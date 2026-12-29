@@ -45,28 +45,39 @@ The `Security` workflow runs on `ubuntu-latest` with `permissions: contents: rea
 
 ## 5. Documentation Integrity Pipeline (`.github/workflows/docs-ci.yml`)
 
-The `Docs CI` workflow runs on `ubuntu-latest` with `permissions: contents: read` whenever Markdown documentation or Docs CI configuration changes:
+The `Docs CI` workflow runs unconditionally on every push and pull request targeting `main` (reporting **`Docs CI / docs-check`**) on `ubuntu-latest` with `permissions: contents: read`, `concurrency` cancellation, and a 10-minute timeout so it can serve cleanly as a required status check:
 
 1. **Markdown Structural Linting (`DavidAnson/markdownlint-cli2-action@v19`):**
    - Validates heading hierarchy, link syntax, duplicate sibling headings, and formatting rules across root `*.md`, `docs/**/*.md`, `driver/**/*.md`, and `.agents/**/*.md` using repository-root [`.markdownlint-cli2.jsonc`](../../.markdownlint-cli2.jsonc).
 2. **Link Verification (`lycheeverse/lychee-action@v2`):**
    - Verifies internal relative file links and external URLs across all tracked Markdown files using repository-root [`.lychee.toml`](../../.lychee.toml), excluding `target/`, `.worktrees/`, `docs/archive/`, `graphify-out/`, and loopback/example placeholders.
 
-## 6. Automated Release Pipeline (`.github/workflows/release.yml`)
+## 6. Kernel Driver WDK Pipeline (`.github/workflows/driver-wdk.yml`)
+
+The `Driver WDK Build` workflow compiles `driver/ProxlynDrv/ProxlynDrv.vcxproj` (`Debug|x64` and `Release|x64`) on `windows-latest` using Microsoft's official WDK NuGet packages (`Microsoft.Windows.WDK.x64 10.0.28000.3231`):
+
+- Triggers on `push` / `pull_request` to `main` touching `driver/**` or `.github/workflows/driver-wdk.yml`, and on `workflow_dispatch`.
+- Compiles with `/W4 /WX`, `/p:PreferredToolArchitecture=x64`, and strict PREfast `/p:RunCodeAnalysis=true /p:CodeAnalysisTreatWarningsAsErrors=true`.
+- Verifies and uploads `ProxlynDrv.sys` and `ProxlynDrv.inf` as workflow artifacts (never installs unsigned drivers or enables test-signing in CI per `ADR-0002` §5).
+
+## 7. Automated Release Pipeline (`.github/workflows/release.yml`)
 
 The `Release` workflow automates Windows x64 packaging and GitHub Release publication on `v*` tag pushes (and supports manual dry-runs via `workflow_dispatch`):
 
 1. **Tag & Version Verification (`Build & Package Release (Windows x64)`):**
    - Validates strict SemVer 2.0.0 tag syntax (`vMAJOR.MINOR.PATCH[-prerelease]`), verifies the tagged commit is an ancestor of `origin/main`, and enforces exact equality with `[workspace.package].version` in `Cargo.toml`.
    - Re-runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked` before building `x86_64-pc-windows-msvc` release binaries.
-   - Smoke-tests `proxlyn-cli.exe version`, packages `proxlyn-<tag>-windows-x64.zip` with legal/documentation files, verifies extracted archive contents, and writes `SHA256SUMS.txt`.
+   - Smoke-tests `proxlyn-cli.exe version` and `proxlyn-service.exe --version`, packages both binaries into `proxlyn-<tag>-windows-x64.zip` with legal/documentation files, verifies extracted archive contents, and writes `SHA256SUMS.txt`.
 2. **Release Security Gate (`Release Security Gate (Gitleaks & Cargo Audit)`):**
    - Runs in parallel on `ubuntu-latest` against the exact tagged commit with SHA-256 verified Gitleaks `v8.30.1`, `cargo-audit`, and `cargo-deny`.
 3. **Publication (`Publish GitHub Release`):**
    - Elevates to `permissions: contents: write` solely for release publication after both build and security gates pass.
    - Extracts version-specific notes from `CHANGELOG.md`, attaches `proxlyn-<tag>-windows-x64.zip` and `SHA256SUMS.txt`, and automatically marks `-alpha`/`-beta`/`-rc` tags as GitHub Pre-releases.
+4. **Version Metadata Sync (`Sync Version Metadata to main`):**
+   - Runs after `publish` with `permissions: contents: write, pull-requests: write`.
+   - Checks `Cargo.toml` on `main` against the released tag version; exits cleanly when already synchronized (idempotent), or otherwise opens a PR (`chore/sync-version-v<version>`) updating `Cargo.toml` and the local `proxlyn-*` entries in `Cargo.lock` while respecting the `Protect main` ruleset.
 
-## 7. Runner & Security Policies
+## 8. Runner & Security Policies
 
 - **Runner Environments:** Windows-hosted runners (`windows-latest`) for native Windows build, lint, and test verification (`.github/workflows/ci.yml`), and Linux-hosted runners (`ubuntu-latest`) for secret scanning, dependency auditing, and documentation checks (`.github/workflows/security.yml`, `.github/workflows/docs-ci.yml`).
 - **Minimum Permissions:** Set `permissions: contents: read` globally, elevating only when necessary (e.g., release publication).
@@ -74,7 +85,7 @@ The `Release` workflow automates Windows x64 packaging and GitHub Release public
 - **No Unsafe Execution:** No execution of untrusted code in elevated contexts (`pull_request_target`). No automated kernel driver installation in standard PR CI.
 - **Dependency Caching:** Use `swatinem/rust-cache` to accelerate build times and minimize CPU consumption.
 
-## 8. Branch Protection Requirements
+## 9. Branch Protection Requirements
 
 The `main` branch ruleset requires:
 - Pull request before merging.
