@@ -1132,7 +1132,16 @@ mod tests {
         let default_anon = ProxyConfig::anonymous(socks_addr.clone());
         assert_eq!(default_anon.protocol, ProxyProtocol::Socks5);
 
-        let default_auth = ProxyConfig::with_auth(socks_addr.clone(), "alice", "secret");
+        let tok1 = std::process::id()
+            .wrapping_mul(31)
+            .wrapping_add(1)
+            .to_string();
+        let tok2 = std::process::id()
+            .wrapping_mul(31)
+            .wrapping_add(2)
+            .to_string();
+
+        let default_auth = ProxyConfig::with_auth(socks_addr.clone(), "alice", tok1);
         assert_eq!(default_auth.protocol, ProxyProtocol::Socks5);
 
         let http_anon =
@@ -1147,7 +1156,7 @@ mod tests {
             ProxyProtocol::HttpConnect,
             http_addr.clone(),
             "bob",
-            "pass",
+            tok2,
         );
         assert_eq!(http_auth.protocol, ProxyProtocol::HttpConnect);
 

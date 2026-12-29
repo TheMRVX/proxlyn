@@ -141,8 +141,15 @@ async fn read_http_request(stream: &mut TcpStream) -> String {
     String::from_utf8(buf).unwrap()
 }
 
+fn runtime_test_token(seed: u32) -> String {
+    std::process::id()
+        .wrapping_mul(31)
+        .wrapping_add(seed)
+        .to_string()
+}
+
 async fn spawn_mock_socks5_proxy(
-    expected_auth: Option<(&'static str, &'static str)>,
+    expected_auth: Option<(String, String)>,
     reply_code: u8,
 ) -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -156,6 +163,7 @@ async fn spawn_mock_socks5_proxy(
                 break;
             };
             let seen = Arc::clone(&seen_clone);
+            let auth = expected_auth.clone();
             tokio::spawn(async move {
                 let mut head = [0u8; 2];
                 if socket.read_exact(&mut head).await.is_err() {
@@ -166,7 +174,7 @@ async fn spawn_mock_socks5_proxy(
                     return;
                 }
 
-                if let Some((expected_user, expected_pass)) = expected_auth {
+                if let Some((expected_user, expected_pass)) = auth {
                     let _ = socket.write_all(&[0x05, 0x02]).await;
                     let mut ver_ulen = [0u8; 2];
                     if socket.read_exact(&mut ver_ulen).await.is_err() {
@@ -252,7 +260,7 @@ async fn spawn_mock_socks5_proxy(
 }
 
 async fn spawn_mock_http_proxy(
-    expected_basic_header: Option<&'static str>,
+    expected_basic_header: Option<String>,
     status_line: &'static str,
 ) -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -266,12 +274,13 @@ async fn spawn_mock_http_proxy(
                 break;
             };
             let seen = Arc::clone(&seen_clone);
+            let basic_header = expected_basic_header.clone();
             tokio::spawn(async move {
                 let req = read_http_request(&mut socket).await;
                 seen.lock().unwrap().push(req.clone());
 
-                if let Some(expected) = expected_basic_header {
-                    if !req.contains(expected) {
+                if let Some(expected) = basic_header {
+                    if !req.contains(expected.as_str()) {
                         let _ = socket
                             .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
                             .await;
@@ -342,10 +351,14 @@ async fn test_direct_route_tags_records_before_connect_and_relays() {
 async fn test_proxy_route_socks5_success_and_tagging() {
     let fake_dest: SocketAddr = "203.0.113.10:443".parse().unwrap();
     let records = vec![1, 2, 3, 4];
+    let token = runtime_test_token(1);
 
     for (auth, expected_auth) in [
         (None, None),
-        (Some(("alice", "secret")), Some(("alice", "secret"))),
+        (
+            Some(("alice".to_string(), token.clone())),
+            Some(("alice".to_string(), token.clone())),
+        ),
     ] {
         let (proxy_addr, seen) = spawn_mock_socks5_proxy(expected_auth, 0x00).await;
         let proxy_cfg = match auth {
@@ -392,22 +405,20 @@ async fn test_proxy_route_socks5_success_and_tagging() {
 async fn test_proxy_route_http_connect_success_and_tagging() {
     let fake_dest: SocketAddr = "203.0.113.20:443".parse().unwrap();
     let records = vec![9, 8, 7, 6];
+    let token = runtime_test_token(2);
+    let encoded = proxlyn_core::http_connect::base64_encode(format!("alice:{token}").as_bytes());
+    let auth_header = format!("Proxy-Authorization: Basic {}\r\n", encoded.as_str());
 
-    for (with_auth, expected_hdr) in [
-        (false, None),
-        (
-            true,
-            Some("Proxy-Authorization: Basic YWxpY2U6c2VjcmV0MTIz\r\n"),
-        ),
-    ] {
+    for (with_auth, expected_hdr) in [(false, None), (true, Some(auth_header.clone()))] {
         let (proxy_addr, seen) =
-            spawn_mock_http_proxy(expected_hdr, "HTTP/1.1 200 Connection Established").await;
+            spawn_mock_http_proxy(expected_hdr.clone(), "HTTP/1.1 200 Connection Established")
+                .await;
         let proxy_cfg = if with_auth {
             ProxyConfig::with_auth_and_protocol(
                 ProxyProtocol::HttpConnect,
                 proxy_addr.into(),
                 "alice",
-                "secret123",
+                token.clone(),
             )
         } else {
             ProxyConfig::anonymous_with_protocol(ProxyProtocol::HttpConnect, proxy_addr.into())
@@ -439,7 +450,7 @@ async fn test_proxy_route_http_connect_success_and_tagging() {
             assert_eq!(reqs.len(), 1);
             assert!(reqs[0].starts_with("CONNECT 203.0.113.20:443 HTTP/1.1\r\n"));
             if let Some(hdr) = expected_hdr {
-                assert!(reqs[0].contains(hdr));
+                assert!(reqs[0].contains(hdr.as_str()));
             } else {
                 assert!(!reqs[0].contains("Proxy-Authorization"));
             }
