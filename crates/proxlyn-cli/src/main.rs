@@ -229,6 +229,12 @@ async fn main() -> ExitCode {
                     username,
                     password_stdin,
                 } => {
+                    if let Err(err) = validate_non_empty("Proxy ID", &proxy_id)
+                        .and_then(|()| validate_non_empty("Username", &username))
+                    {
+                        eprintln!("[ERROR] {err}");
+                        return ExitCode::FAILURE;
+                    }
                     let secret =
                         match resolve_proxy_password(Some(&username), password_stdin, &proxy_id) {
                             Ok(Some(secret)) => secret,
@@ -280,9 +286,16 @@ async fn main() -> ExitCode {
             let request = match command {
                 ServiceCommands::Ping => IpcRequest::Ping,
                 ServiceCommands::Status => IpcRequest::Status,
-                ServiceCommands::Reload { profile } => IpcRequest::Reload {
-                    profile_path: profile.map(|p| p.display().to_string()),
-                },
+                ServiceCommands::Reload { profile } => {
+                    let profile_path = match resolve_reload_profile_path(profile) {
+                        Ok(path) => path,
+                        Err(err) => {
+                            eprintln!("[ERROR] {err}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    IpcRequest::Reload { profile_path }
+                }
                 ServiceCommands::Telemetry => IpcRequest::Telemetry,
             };
 
@@ -321,12 +334,40 @@ fn run_profile_validate(path: &Path) -> Result<String, String> {
     ))
 }
 
+fn validate_non_empty(label: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(format!("{label} must not be empty or whitespace-only."));
+    }
+    Ok(())
+}
+
+fn resolve_reload_profile_path(profile: Option<PathBuf>) -> Result<Option<String>, String> {
+    let Some(path) = profile else {
+        return Ok(None);
+    };
+    let abs = std::path::absolute(&path).map_err(|e| {
+        format!(
+            "Failed to resolve profile path '{}': {e}",
+            path.to_string_lossy()
+        )
+    })?;
+    let utf8 = abs.into_os_string().into_string().map_err(|raw| {
+        format!(
+            "Profile path must be valid UTF-8: '{}'",
+            raw.to_string_lossy()
+        )
+    })?;
+    Ok(Some(utf8))
+}
+
 fn run_cred_set(
     store: &CredentialManagerStore,
     proxy_id: &str,
     username: &str,
     secret: &ProxySecret,
 ) -> Result<String, String> {
+    validate_non_empty("Proxy ID", proxy_id)?;
+    validate_non_empty("Username", username)?;
     store
         .set_proxy_password(proxy_id, username, secret)
         .map_err(|e| format!("Failed to store credential for proxy '{proxy_id}': {e}"))?;
@@ -336,6 +377,7 @@ fn run_cred_set(
 }
 
 fn run_cred_delete(store: &CredentialManagerStore, proxy_id: &str) -> Result<String, String> {
+    validate_non_empty("Proxy ID", proxy_id)?;
     match store.delete_proxy_password(proxy_id) {
         Ok(true) => Ok(format!(
             "[SUCCESS] Deleted credential for proxy '{proxy_id}'."
@@ -350,6 +392,7 @@ fn run_cred_delete(store: &CredentialManagerStore, proxy_id: &str) -> Result<Str
 }
 
 fn run_cred_status(store: &CredentialManagerStore, proxy_id: &str) -> Result<String, String> {
+    validate_non_empty("Proxy ID", proxy_id)?;
     match store.get_proxy_password(proxy_id) {
         Ok(Some((username, _secret))) => Ok(format!(
             "[FOUND] Credential exists for proxy '{proxy_id}' (user: '{username}')."
@@ -363,6 +406,7 @@ fn run_cred_status(store: &CredentialManagerStore, proxy_id: &str) -> Result<Str
     }
 }
 
+#[cfg(any(windows, test))]
 fn format_ipc_response(response: IpcResponse) -> Result<String, String> {
     match response {
         IpcResponse::Pong => Ok("[SUCCESS] Service is responsive (pong).".to_string()),
@@ -1184,5 +1228,72 @@ mod tests {
 
         let deleted_again = run_cred_delete(&store, &proxy_id).unwrap();
         assert!(deleted_again.contains("[NOT FOUND]"));
+    }
+
+    #[test]
+    fn test_resolve_reload_profile_path_handles_none_relative_and_invalid_utf8() {
+        assert_eq!(resolve_reload_profile_path(None).unwrap(), None);
+
+        let resolved = resolve_reload_profile_path(Some(PathBuf::from("alt.toml")))
+            .unwrap()
+            .expect("expected Some path");
+        let resolved_path = Path::new(&resolved);
+        assert!(
+            resolved_path.is_absolute(),
+            "expected absolute path, got: {resolved}"
+        );
+        assert_eq!(
+            resolved_path.file_name().and_then(|n| n.to_str()),
+            Some("alt.toml")
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            let invalid = PathBuf::from(std::ffi::OsString::from_wide(&[0xD800]));
+            let err = resolve_reload_profile_path(Some(invalid)).unwrap_err();
+            assert!(err.contains("UTF-8"));
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let invalid = PathBuf::from(std::ffi::OsString::from_vec(vec![0xFF]));
+            let err = resolve_reload_profile_path(Some(invalid)).unwrap_err();
+            assert!(err.contains("UTF-8"));
+        }
+    }
+
+    #[test]
+    fn test_cred_validation_rejects_empty_and_whitespace() {
+        let prefix = format!("ProxlynCliValidationTest/{}", std::process::id());
+        let store = CredentialManagerStore::with_target_prefix(&prefix);
+        let token = runtime_test_token(53);
+        let secret = ProxySecret::new(&token);
+
+        assert!(run_cred_set(&store, "", "alice", &secret)
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_set(&store, "   ", "alice", &secret)
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_set(&store, "corp-proxy", "", &secret)
+            .unwrap_err()
+            .contains("Username"));
+        assert!(run_cred_set(&store, "corp-proxy", " \t ", &secret)
+            .unwrap_err()
+            .contains("Username"));
+        assert!(run_cred_delete(&store, "")
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_delete(&store, "   ")
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_status(&store, "")
+            .unwrap_err()
+            .contains("Proxy ID"));
+        assert!(run_cred_status(&store, "\n")
+            .unwrap_err()
+            .contains("Proxy ID"));
     }
 }

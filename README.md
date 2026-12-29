@@ -111,7 +111,9 @@ Get-Secret -Name proxlyn-proxy -AsPlainText |
 .\proxlyn-cli.exe service telemetry
 ```
 
-Pass `--password-stdin` (or `PROXLYN_PROXY_PASSWORD`) for non-interactive `cred set`; there is no `--password` flag. Pass `--pipe-name <path>` to target a non-default Named Pipe endpoint.
+Pass `--password-stdin` (or `PROXLYN_PROXY_PASSWORD`) for non-interactive `cred set`; there is no `--password` flag. Pass `--pipe-name <path>` to target a non-default Named Pipe endpoint. Relative `--profile` paths on `service reload` are resolved against the caller's working directory and must be valid UTF-8.
+
+> Note ([ADR-0003 §3.2](docs/architecture/adr/ADR-0003-cli-and-configuration-credential-protection.md)): Credential Manager entries written by `cred set` in an interactive user session are not visible to `LocalSystem` or `NT SERVICE\ProxlynService`.
 
 ## Build from source
 

@@ -137,6 +137,34 @@ fn test_cli_cred_set_rejects_plaintext_password_flag() {
     assert!(stderr.contains("--password"));
 }
 
+#[test]
+fn test_cli_cred_rejects_empty_and_whitespace_inputs() {
+    for args in [
+        vec!["cred", "set", "", "--username", "alice"],
+        vec!["cred", "set", "   ", "--username", "alice"],
+        vec!["cred", "set", "corp-proxy", "--username", ""],
+        vec!["cred", "set", "corp-proxy", "--username", "   "],
+        vec!["cred", "delete", ""],
+        vec!["cred", "delete", "   "],
+        vec!["cred", "status", ""],
+        vec!["cred", "status", "   "],
+    ] {
+        let output = Command::new(cli_bin())
+            .args(&args)
+            .output()
+            .expect("failed to execute proxlyn-cli");
+        assert!(
+            !output.status.success(),
+            "expected non-zero exit code for {args:?}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("[ERROR]"),
+            "expected [ERROR] message for {args:?}, got: {stderr}"
+        );
+    }
+}
+
 #[cfg(windows)]
 mod windows_ipc_tests {
     use super::*;
@@ -166,15 +194,22 @@ mod windows_ipc_tests {
                     profile_path: self.expected_profile.clone(),
                 }),
                 IpcRequest::Reload { profile_path } => {
-                    if profile_path.as_deref() == Some("bad.toml") {
-                        IpcResponse::Error {
-                            message: "invalid profile".to_string(),
+                    if let Some(p) = profile_path.as_deref() {
+                        let path = Path::new(p);
+                        if !path.is_absolute() {
+                            return IpcResponse::Error {
+                                message: format!("expected absolute profile path, got: {p}"),
+                            };
                         }
-                    } else {
-                        IpcResponse::Reloaded {
-                            rule_count: 5,
-                            proxy_count: 2,
+                        if path.file_name().and_then(|n| n.to_str()) == Some("bad.toml") {
+                            return IpcResponse::Error {
+                                message: "invalid profile".to_string(),
+                            };
                         }
+                    }
+                    IpcResponse::Reloaded {
+                        rule_count: 5,
+                        proxy_count: 2,
                     }
                 }
                 IpcRequest::Telemetry => IpcResponse::Telemetry(TelemetryPayload {

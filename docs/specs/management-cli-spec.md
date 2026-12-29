@@ -45,7 +45,8 @@ This specification covers the CLI management portion of `TASK-M6-04` (tracked in
 - No `--password` CLI flag is accepted on `cred set` or `test-proxy`.
 - Password input reuses `resolve_proxy_password` (`--password-stdin`, `PROXLYN_PROXY_PASSWORD`, interactive no-echo prompt via `rpassword`).
 - `cred set` and `cred status` output never displays secret material.
-- All unit and integration tests generate runtime tokens instead of using hardcoded password literals.
+- All unit and integration tests added by this specification generate runtime tokens instead of using hardcoded password literals (pre-existing `test-proxy` unit tests retain dummy literals).
+- Per [ADR-0003 §3.2](../architecture/adr/ADR-0003-cli-and-configuration-credential-protection.md), Windows Credential Manager vaults are bound to the logon security context: credentials written via `proxlyn-cli cred set` in an interactive user session are **not** visible to `LocalSystem` or `NT SERVICE\ProxlynService`.
 
 ## 5. Acceptance Criteria (`AC-ID` Table)
 
