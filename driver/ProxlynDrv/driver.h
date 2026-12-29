@@ -17,9 +17,9 @@
 #include <wdf.h>
 #include <fwpsk.h>
 #include <fwpmk.h>
-#include <initguid.h>
 
 #include "shared_abi.h"
+#include "watchdog.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -69,6 +69,7 @@ typedef struct _DEVICE_CONTEXT {
     volatile LONG64 TotalRedirects;
     volatile LONG64 TotalBypasses;
     WDFSPINLOCK     ConfigLock;
+    PROXLYN_WATCHDOG_STATE Watchdog;
 } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
 
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, ProxlynGetDeviceContext)
@@ -92,73 +93,9 @@ EVT_WDF_DRIVER_UNLOAD ProxlynEvtDriverUnload;
 
 EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL ProxlynEvtIoDeviceControl;
 
-/* ========================================================================= */
-/* WFP Callout Registration and Teardown                                     */
-/* ========================================================================= */
+EVT_WDF_DEVICE_FILE_CREATE ProxlynEvtDeviceFileCreate;
 
-NTSTATUS
-ProxlynRegisterCallouts(
-    _Inout_ PDEVICE_CONTEXT devContext
-);
-
-NTSTATUS
-ProxlynUnregisterCallouts(
-    _Inout_ PDEVICE_CONTEXT devContext
-);
-
-/* ========================================================================= */
-/* WFP ALE Connect Redirect Callout Functions (IPv4 & IPv6)                  */
-/* ========================================================================= */
-
-void NTAPI
-ProxlynAleConnectRedirectClassifyV4(
-    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
-    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
-    _Inout_opt_ void* layerData,
-    _In_opt_ const void* classifyContext,
-    _In_ const FWPS_FILTER1* filter,
-    _In_ UINT64 flowContext,
-    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
-);
-
-void NTAPI
-ProxlynAleConnectRedirectClassifyV6(
-    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
-    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
-    _Inout_opt_ void* layerData,
-    _In_opt_ const void* classifyContext,
-    _In_ const FWPS_FILTER1* filter,
-    _In_ UINT64 flowContext,
-    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
-);
-
-NTSTATUS NTAPI
-ProxlynAleConnectRedirectNotifyV4(
-    _In_ FWPS_CALLOUT_NOTIFY_TYPE notifyType,
-    _In_ const GUID* filterKey,
-    _Inout_ FWPS_FILTER1* filter
-);
-
-NTSTATUS NTAPI
-ProxlynAleConnectRedirectNotifyV6(
-    _In_ FWPS_CALLOUT_NOTIFY_TYPE notifyType,
-    _In_ const GUID* filterKey,
-    _Inout_ FWPS_FILTER1* filter
-);
-
-void NTAPI
-ProxlynAleConnectRedirectFlowDeleteV4(
-    _In_ UINT16 layerId,
-    _In_ UINT32 calloutId,
-    _In_ UINT64 flowContext
-);
-
-void NTAPI
-ProxlynAleConnectRedirectFlowDeleteV6(
-    _In_ UINT16 layerId,
-    _In_ UINT32 calloutId,
-    _In_ UINT64 flowContext
-);
+EVT_WDF_FILE_CLOSE ProxlynEvtFileClose;
 
 #ifdef __cplusplus
 }

@@ -122,13 +122,9 @@ Defined in `mstcpip.h` and utilized by user-mode `crates/proxlyn-windows`:
 
 A foundational architectural requirement of WFP ALE redirection is the memory ownership contract established in ADR-0002:
 
-1. **Allocation:** The driver allocates the context from the non-paged pool with tag `'NlxP'`:
+1. **Allocation:** The driver allocates the context from `NonPagedPoolNx` with tag `'NlxP'` via `ProxlynAllocateRedirectContext()` in `callout.c`, using `ExAllocatePool2(POOL_FLAG_NON_PAGED, ...)` when targeting Windows 10 2004+ (`NTDDI_VERSION >= NTDDI_WIN10_VB`) and falling back to `ExAllocatePoolWithTag(NonPagedPoolNx, ...)` on older targets:
    ```c
-   pContext = (PPROXLYN_REDIRECT_CONTEXT)ExAllocatePoolWithTag(
-       NonPagedPoolNx,
-       sizeof(PROXLYN_REDIRECT_CONTEXT),
-       PROXLYN_POOL_TAG
-   );
+   pContext = ProxlynAllocateRedirectContext();
    ```
 2. **Assignment:** The pointer is assigned to `connectRequest->localRedirectContext` with `connectRequest->localRedirectContextSize = sizeof(PROXLYN_REDIRECT_CONTEXT)`.
 3. **Ownership Transfer:** When `FwpsApplyModifiedLayerData0` is called, **ownership of `pContext` transfers unconditionally to the Windows Filtering Platform subsystem**.
@@ -137,7 +133,22 @@ A foundational architectural requirement of WFP ALE redirection is the memory ow
 
 ---
 
-## 5. Build Requirements
+## 5. Source Module Layout
+
+| File | Responsibility |
+| :--- | :--- |
+| `driver/ProxlynDrv/driver.h` | Callout GUIDs (`extern` declarations), `DEVICE_CONTEXT` (including `PROXLYN_WATCHDOG_STATE Watchdog`), and KMDF lifecycle/file-handle prototypes |
+| `driver/ProxlynDrv/driver.c` | `DriverEntry`, `ProxlynEvtDeviceAdd`, `ProxlynEvtDriverUnload`, `ProxlynEvtIoDeviceControl` (heartbeat refresh on valid control IOCTLs), `ProxlynEvtDeviceFileCreate`, and `ProxlynEvtFileClose` |
+| `driver/ProxlynDrv/callout.h` | Declarations for `ProxlynSetGlobalDeviceContext`, `ProxlynRegisterCallouts`, `ProxlynUnregisterCallouts`, and IPv4/IPv6 ALE callbacks |
+| `driver/ProxlynDrv/callout.c` | Single GUID storage definitions (`<initguid.h>`), WFP callout registration/teardown, `ALE_CONNECT_REDIRECT_V4/V6` classify handlers, fail-open `ProxlynWatchdogShouldBypass` guard, multi-tier loop prevention (`inMetaValues->redirectRecords`, PID, loopback), spinlock config snapshotting, `ExAllocatePool2`/`ExAllocatePoolWithTag` allocation, and underflow-safe `ActiveRedirects` decrement |
+| `driver/ProxlynDrv/watchdog.h` | Lock-free `PROXLYN_WATCHDOG_STATE` layout, 8-byte alignment `C_ASSERT` checks, thresholds, and `_IRQL_requires_max_(DISPATCH_LEVEL)` / optional-pointer SAL prototypes |
+| `driver/ProxlynDrv/watchdog.c` | Non-paged fail-safe watchdog implementation: unmasked 64-bit monotonic millisecond clock, `StateEpoch`-guarded heartbeat recovery, underflow-safe close/complete CAS loops, and `>= MaxPendingRedirects` CAS reservation |
+| `driver/ProxlynDrv/shared_abi.h` | Shared 40-byte `PROXLYN_REDIRECT_CONTEXT` binary ABI and control IOCTLs |
+| `driver/ProxlynDrv/ProxlynDrv.vcxproj` | MSBuild/WDK project compiling `callout.c`, `driver.c`, and `watchdog.c` at `/W4 /WX` |
+
+---
+
+## 6. Build Requirements
 
 Building `ProxlynDrv.sys` requires the official Windows Driver Kit development environment:
 
@@ -162,11 +173,11 @@ Build outputs are generated in `driver\ProxlynDrv\bin\x64\Release\`:
 
 ---
 
-## 6. Testing Procedures in Isolated VMs
+## 7. Testing Procedures in Isolated VMs
 
 Kernel drivers execute with full kernel-mode privileges (Ring 0). Therefore, **testing must always be conducted inside isolated Virtual Machines (Hyper-V, VMware, or VirtualBox)** and never on development or production host systems.
 
-### 6.1. VM Provisioning & Test-Signing Setup
+### 7.1. VM Provisioning & Test-Signing Setup
 
 1. Configure an isolated Windows 10 or Windows 11 x64 VM.
 2. Open an elevated Administrator Command Prompt inside the VM.
@@ -180,7 +191,7 @@ Kernel drivers execute with full kernel-mode privileges (Ring 0). Therefore, **t
    ```
 5. Verify the "Test Mode" watermark appears on the bottom right corner of the VM desktop.
 
-### 6.2. Driver Installation and Startup Test
+### 7.2. Driver Installation and Startup Test
 
 1. Copy build outputs (`ProxlynDrv.sys`, `ProxlynDrv.inf`, `ProxlynDrv.cat`) into `C:\ProxlynDriverTest\` inside the VM.
 2. Install the driver using `pnputil`:
@@ -204,7 +215,7 @@ Kernel drivers execute with full kernel-mode privileges (Ring 0). Therefore, **t
    sc stop ProxlynDrv
    ```
 
-### 6.3. Kernel Debugging (KDNET / WinDbg)
+### 7.3. Kernel Debugging (KDNET / WinDbg)
 
 For live tracing, attach WinDbg over KDNET or Virtual COM port:
 - DbgPrint output: Filter `DPFLTR_IHVNETWORK_ID` (Level 3 or 4) to monitor `[ProxlynDrv]` log messages.
@@ -215,7 +226,7 @@ For live tracing, attach WinDbg over KDNET or Virtual COM port:
 
 ---
 
-## 7. Non-Install Safety Invariants for Development Hosts
+## 8. Non-Install Safety Invariants for Development Hosts
 
 To protect the stability, integrity, and network configuration of the developer's workstation and standard CI environments:
 
