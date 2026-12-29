@@ -52,6 +52,7 @@ jobs:
           /p:Configuration=${{ matrix.configuration }}
           /p:Platform=${{ matrix.platform }}
           /p:SolutionDir=%cd%\driver\ProxlynDrv\
+          /p:PreferredToolArchitecture=x64
           /p:SpectreMitigation=false
           /p:Driver_SpectreMitigation=false
           /p:SignMode=Off
