@@ -61,6 +61,7 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
   - Target `DestinationIdentity` (trusted hostnames, IP/CIDR ranges, and ambiguous candidate hostnames).
   - Target destination port or port ranges.
   - Action types: `Direct`, `Proxy`, or `Block`.
+- Provides the declarative TOML profile loader (`schema_version = 1`), recursive plaintext-password rejection (`ADR-0003`), OS-agnostic `CredentialResolver` trait returning `ProxySecret`, dry-run validation, and atomic `RuleEngine::apply_configuration` reloads ([profile config spec](../specs/toml-profile-config-spec.md)).
 
 ### Proxlyn Router (`crates/proxlyn-router`)
 - `#![deny(unsafe_code)]` local loopback TCP router and bidirectional async relay bridging `proxlyn-core` and `proxlyn-windows` ([technical spec](../specs/loopback-router-technical-spec.md)).
