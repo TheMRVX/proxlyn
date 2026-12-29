@@ -109,17 +109,25 @@ jobs:
       - name: Build Release Binaries (Windows x64)
         run: cargo build --release --workspace --locked --target x86_64-pc-windows-msvc
 
-      - name: Smoke Test Release CLI
+      - name: Smoke Test Release Binaries
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $cli = "target\x86_64-pc-windows-msvc\release\proxlyn-cli.exe"
+          $svc = "target\x86_64-pc-windows-msvc\release\proxlyn-service.exe"
           if (-not (Test-Path $cli)) {
             throw "Expected release binary not found at $cli"
           }
+          if (-not (Test-Path $svc)) {
+            throw "Expected release binary not found at $svc"
+          }
           & $cli version
           if ($LASTEXITCODE -ne 0) {
-            throw "Release binary smoke test failed with exit code $LASTEXITCODE"
+            throw "Release CLI smoke test failed with exit code $LASTEXITCODE"
+          }
+          & $svc --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Release service smoke test failed with exit code $LASTEXITCODE"
           }
 
       - name: Package Portable Archive and Checksums
@@ -135,7 +143,9 @@ jobs:
           New-Item -ItemType Directory -Path $assetsDir -Force | Out-Null
 
           $cliBin = "target\x86_64-pc-windows-msvc\release\proxlyn-cli.exe"
+          $svcBin = "target\x86_64-pc-windows-msvc\release\proxlyn-service.exe"
           Copy-Item $cliBin -Destination (Join-Path $stageDir "proxlyn-cli.exe") -Force
+          Copy-Item $svcBin -Destination (Join-Path $stageDir "proxlyn-service.exe") -Force
           foreach ($doc in @("LICENSE-MIT", "LICENSE-APACHE", "README.md", "SECURITY.md", "CHANGELOG.md")) {
             if (-not (Test-Path $doc)) {
               throw "Missing required release file: $doc"
@@ -150,7 +160,7 @@ jobs:
           # Verify actual archive contents
           $verifyDir = Join-Path $env:RUNNER_TEMP "proxlyn-release-verify"
           Expand-Archive -Path $zipPath -DestinationPath $verifyDir -Force
-          foreach ($required in @("proxlyn-cli.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md", "SECURITY.md", "CHANGELOG.md")) {
+          foreach ($required in @("proxlyn-cli.exe", "proxlyn-service.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md", "SECURITY.md", "CHANGELOG.md")) {
             $itemPath = Join-Path $verifyDir $required
             if (-not (Test-Path $itemPath) -or (Get-Item $itemPath).Length -eq 0) {
               throw "Release archive verification failed for: $required"
@@ -158,11 +168,13 @@ jobs:
           }
 
           $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
-          $exeHash = (Get-FileHash -Path $cliBin -Algorithm SHA256).Hash.ToLower()
+          $cliHash = (Get-FileHash -Path $cliBin -Algorithm SHA256).Hash.ToLower()
+          $svcHash = (Get-FileHash -Path $svcBin -Algorithm SHA256).Hash.ToLower()
           $sumsPath = Join-Path $assetsDir "SHA256SUMS.txt"
           @(
             "$zipHash  $zipName"
-            "$exeHash  proxlyn-cli.exe"
+            "$cliHash  proxlyn-cli.exe"
+            "$svcHash  proxlyn-service.exe"
           ) | Out-File -FilePath $sumsPath -Encoding ascii
 
           Write-Host "Packaged $zipName (SHA256: $zipHash)"

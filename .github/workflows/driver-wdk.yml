@@ -1,0 +1,82 @@
+name: Driver WDK Build
+
+# Compiles ProxlynDrv.sys (Debug|x64 and Release|x64) with /W4 /WX and PREfast /analyze
+# using Microsoft's official WDK NuGet packages on GitHub-hosted windows-latest runners.
+# Per ADR-0002 section 5, live unsigned driver installation and bcdedit /set testsigning on
+# are strictly prohibited in CI.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "driver/**"
+      - ".github/workflows/driver-wdk.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "driver/**"
+      - ".github/workflows/driver-wdk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-driver:
+    name: WDK Build & Analyze (${{ matrix.configuration }}|${{ matrix.platform }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+        platform: [x64]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup NuGet CLI
+        uses: NuGet/setup-nuget@v2
+
+      - name: Restore WDK and Windows SDK NuGet packages
+        shell: cmd
+        run: nuget restore driver\ProxlynDrv\packages.config -PackagesDirectory driver\ProxlynDrv\packages -NonInteractive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build ProxlynDrv.sys with /W4 /WX and /analyze
+        shell: cmd
+        run: >-
+          msbuild driver\ProxlynDrv\ProxlynDrv.vcxproj
+          /p:Configuration=${{ matrix.configuration }}
+          /p:Platform=${{ matrix.platform }}
+          /p:SolutionDir=%cd%\driver\ProxlynDrv\
+          /p:SpectreMitigation=false
+          /p:Driver_SpectreMitigation=false
+          /p:SignMode=Off
+          /p:RunCodeAnalysis=true
+          /p:CodeAnalysisTreatWarningsAsErrors=false
+          /t:Rebuild
+          /v:minimal
+
+      - name: Verify ProxlynDrv.sys artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sysPath = "driver\ProxlynDrv\bin\${{ matrix.platform }}\${{ matrix.configuration }}\ProxlynDrv.sys"
+          if (-not (Test-Path $sysPath)) {
+            throw "Expected driver binary not found at $sysPath"
+          }
+          $item = Get-Item $sysPath
+          Write-Host "Built $sysPath ($($item.Length) bytes)"
+
+      - name: Upload driver build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ProxlynDrv-${{ matrix.platform }}-${{ matrix.configuration }}
+          path: |
+            driver/ProxlynDrv/bin/${{ matrix.platform }}/${{ matrix.configuration }}/ProxlynDrv.sys
+            driver/ProxlynDrv/ProxlynDrv.inf
+          if-no-files-found: error
+          retention-days: 7

@@ -62,8 +62,8 @@ pub enum RedirectContextError {
 ///   - `destination_port`: offset 4 (2 bytes)
 ///   - `address_family`: offset 6 (2 bytes)
 ///   - `destination_ip`: offset 8 (16 bytes)
-///   - `redirect_flags`: offset 24 (4 bytes)
-///   - `flow_id`: offset 32 (8 bytes, with 4 bytes implicit padding at offset 28)
+///   - `redirect_flags`: offset 24 (8 bytes)
+///   - `flow_id`: offset 32 (8 bytes, zero implicit padding)
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ProxlynRedirectContextRaw {
@@ -75,8 +75,8 @@ pub struct ProxlynRedirectContextRaw {
     pub address_family: u16,
     /// Destination IP bytes (IPv4 in first 4 bytes; IPv6 across all 16 bytes).
     pub destination_ip: [u8; 16],
-    /// Redirection flags for loop prevention or policy tracking.
-    pub redirect_flags: u32,
+    /// Redirection flags matching `UINT64 RedirectFlags` in `shared_abi.h`.
+    pub redirect_flags: u64,
     /// WFP connection flow identifier.
     pub flow_id: u64,
 }
@@ -87,7 +87,7 @@ impl ProxlynRedirectContextRaw {
         process_id: u32,
         ip: Ipv4Addr,
         port: u16,
-        redirect_flags: u32,
+        redirect_flags: u64,
         flow_id: u64,
     ) -> Self {
         let mut destination_ip = [0u8; 16];
@@ -107,7 +107,7 @@ impl ProxlynRedirectContextRaw {
         process_id: u32,
         ip: Ipv6Addr,
         port: u16,
-        redirect_flags: u32,
+        redirect_flags: u64,
         flow_id: u64,
     ) -> Self {
         Self {
@@ -183,8 +183,8 @@ pub struct ProxlynRedirectContext {
     pub process_id: u32,
     /// Original destination socket address.
     pub destination: SocketAddr,
-    /// Redirection flags.
-    pub redirect_flags: u32,
+    /// Redirection flags matching `UINT64 RedirectFlags` in `shared_abi.h`.
+    pub redirect_flags: u64,
     /// WFP connection flow identifier.
     pub flow_id: u64,
     /// Resolved filesystem path of the originating executable, if accessible.
@@ -196,7 +196,7 @@ impl ProxlynRedirectContext {
     pub fn new(
         process_id: u32,
         destination: SocketAddr,
-        redirect_flags: u32,
+        redirect_flags: u64,
         flow_id: u64,
         process_path: Option<PathBuf>,
     ) -> Self {

@@ -139,12 +139,14 @@ A foundational architectural requirement of WFP ALE redirection is the memory ow
 | :--- | :--- |
 | `driver/ProxlynDrv/driver.h` | Callout GUIDs (`extern` declarations), `DEVICE_CONTEXT` (including `PROXLYN_WATCHDOG_STATE Watchdog`), and KMDF lifecycle/file-handle prototypes |
 | `driver/ProxlynDrv/driver.c` | `DriverEntry`, `ProxlynEvtDeviceAdd`, `ProxlynEvtDriverUnload`, `ProxlynEvtIoDeviceControl` (heartbeat refresh on valid control IOCTLs), `ProxlynEvtDeviceFileCreate`, and `ProxlynEvtFileClose` |
-| `driver/ProxlynDrv/callout.h` | Declarations for `ProxlynSetGlobalDeviceContext`, `ProxlynRegisterCallouts`, `ProxlynUnregisterCallouts`, and IPv4/IPv6 ALE callbacks |
-| `driver/ProxlynDrv/callout.c` | Single GUID storage definitions (`<initguid.h>`), WFP callout registration/teardown, `ALE_CONNECT_REDIRECT_V4/V6` classify handlers, fail-open `ProxlynWatchdogShouldBypass` guard, multi-tier loop prevention (`inMetaValues->redirectRecords`, PID, loopback), spinlock config snapshotting, `ExAllocatePool2`/`ExAllocatePoolWithTag` allocation, and underflow-safe `ActiveRedirects` decrement |
+| `driver/ProxlynDrv/callout.h` | Declarations for `ProxlynSetGlobalDeviceContext`, `ProxlynRegisterCallouts`, `ProxlynUnregisterCallouts`, `PROXLYN_TRACKED_FLOW_CONTEXT`, IPv4/IPv6 `ALE_CONNECT_REDIRECT` callbacks, and companion `ALE_FLOW_ESTABLISHED` tracking callbacks |
+| `driver/ProxlynDrv/callout.c` | Single GUID storage definitions (`<initguid.h>`), WFP callout registration/teardown (all 4 callouts), `ALE_CONNECT_REDIRECT_V4/V6` classify handlers, fail-open `ProxlynWatchdogShouldBypass` guard, multi-tier loop prevention (`inMetaValues->redirectRecords`, PID, loopback), spinlock config snapshotting, `ExAllocatePool2`/`ExAllocatePoolWithTag` allocation, and zero-allocation `ALE_FLOW_ESTABLISHED_V4/V6` flow-closure tracking (`ProxlynWatchdogTryEnterRedirect`/`OnRedirectComplete` and `ActiveRedirects`) |
 | `driver/ProxlynDrv/watchdog.h` | Lock-free `PROXLYN_WATCHDOG_STATE` layout, 8-byte alignment `C_ASSERT` checks, thresholds, and `_IRQL_requires_max_(DISPATCH_LEVEL)` / optional-pointer SAL prototypes |
 | `driver/ProxlynDrv/watchdog.c` | Non-paged fail-safe watchdog implementation: unmasked 64-bit monotonic millisecond clock, `StateEpoch`-guarded heartbeat recovery, underflow-safe close/complete CAS loops, and `>= MaxPendingRedirects` CAS reservation |
 | `driver/ProxlynDrv/shared_abi.h` | Shared 40-byte `PROXLYN_REDIRECT_CONTEXT` binary ABI and control IOCTLs |
 | `driver/ProxlynDrv/ProxlynDrv.vcxproj` | MSBuild/WDK project compiling `callout.c`, `driver.c`, and `watchdog.c` at `/W4 /WX` |
+| `driver/ProxlynDrv/packages.config` | Pinned Microsoft WDK and Windows SDK NuGet packages for reproducible CI builds |
+| `driver/ProxlynDrv/Directory.Build.props` | Conditional MSBuild imports for restored WDK/SDK NuGet `.props` files (`x64`) |
 
 ---
 
@@ -233,4 +235,4 @@ To protect the stability, integrity, and network configuration of the developer'
 1. **NO HOST INSTALLATION:** Never execute `sc.exe create`, `pnputil.exe -i -a`, or `net start ProxlynDrv` on the host machine.
 2. **NO TEST-SIGNING ON DEV HOST:** Never run `bcdedit /set testsigning on` or alter host driver signature enforcement.
 3. **NO ADAPTER MODIFICATION:** The driver does not install virtual network adapters (NDIS miniports, TAP/TUN devices, or Wintun adapters) and makes zero modifications to physical network adapter bindings.
-4. **CI EXEMPTION:** Standard GitHub Actions CI workflows build and test user-space Rust crates only; kernel driver building and installation are omitted from the default CI matrix.
+4. **CI BUILD-ONLY SAFETY:** `.github/workflows/driver-wdk.yml` compiles `ProxlynDrv.sys` (`Debug|x64` and `Release|x64`) with `/W4 /WX` and PREfast `/analyze` via official WDK NuGet packages on GitHub-hosted runners. Driver installation and test-signing remain strictly prohibited in CI.
