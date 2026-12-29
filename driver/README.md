@@ -122,7 +122,7 @@ Defined in `mstcpip.h` and utilized by user-mode `crates/proxlyn-windows`:
 
 A foundational architectural requirement of WFP ALE redirection is the memory ownership contract established in ADR-0002:
 
-1. **Allocation:** The driver allocates the context from `NonPagedPoolNx` with tag `'NlxP'` via `ProxlynAllocateRedirectContext()` in `callout.c`, using `ExAllocatePool2(POOL_FLAG_NON_PAGED, ...)` when targeting Windows 10 2004+ (`NTDDI_VERSION >= NTDDI_WIN10_VB` or `POOL_FLAG_NON_PAGED` defined) and falling back to `ExAllocatePoolWithTag(NonPagedPoolNx, ...)` on older targets:
+1. **Allocation:** The driver allocates the context from `NonPagedPoolNx` with tag `'NlxP'` via `ProxlynAllocateRedirectContext()` in `callout.c`, using `ExAllocatePool2(POOL_FLAG_NON_PAGED, ...)` when targeting Windows 10 2004+ (`NTDDI_VERSION >= NTDDI_WIN10_VB`) and falling back to `ExAllocatePoolWithTag(NonPagedPoolNx, ...)` on older targets:
    ```c
    pContext = ProxlynAllocateRedirectContext();
    ```

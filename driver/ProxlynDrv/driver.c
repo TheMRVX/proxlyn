@@ -89,7 +89,9 @@ DriverEntry(
     if (!NT_SUCCESS(status)) {
         KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
             "[ProxlynDrv] DriverEntry: WdfDeviceCreate failed with status 0x%08X\n", status));
-        WdfDeviceInitFree(pDeviceInit);
+        if (pDeviceInit != NULL) {
+            WdfDeviceInitFree(pDeviceInit);
+        }
         return status;
     }
 
@@ -189,9 +191,15 @@ ProxlynEvtDriverUnload(
         "[ProxlynDrv] ProxlynEvtDriverUnload: unloading driver\n"));
 
     if (g_DriverDeviceContext != NULL) {
-        ProxlynSetGlobalDeviceContext(NULL);
-        ProxlynUnregisterCallouts(g_DriverDeviceContext);
-        g_DriverDeviceContext = NULL;
+        NTSTATUS status = ProxlynUnregisterCallouts(g_DriverDeviceContext);
+        if (NT_SUCCESS(status)) {
+            ProxlynSetGlobalDeviceContext(NULL);
+            g_DriverDeviceContext = NULL;
+        } else {
+            KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
+                "[ProxlynDrv] ProxlynEvtDriverUnload: ProxlynUnregisterCallouts failed with status 0x%08X; retaining device context\n",
+                status));
+        }
     }
 
     KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_INFO_LEVEL,

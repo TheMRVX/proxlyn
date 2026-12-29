@@ -32,7 +32,7 @@
 #include "callout.h"
 
 /* Global device context pointer published by DriverEntry and cleared on unload. */
-static PDEVICE_CONTEXT g_DeviceContext = NULL;
+static PDEVICE_CONTEXT volatile g_DeviceContext = NULL;
 
 /* ========================================================================= */
 /* Internal Helpers                                                          */
@@ -51,7 +51,7 @@ static PDEVICE_CONTEXT g_DeviceContext = NULL;
 static PPROXLYN_REDIRECT_CONTEXT
 ProxlynAllocateRedirectContext(void)
 {
-#if (defined(NTDDI_VERSION) && defined(NTDDI_WIN10_VB) && (NTDDI_VERSION >= NTDDI_WIN10_VB)) || defined(POOL_FLAG_NON_PAGED)
+#if defined(NTDDI_VERSION) && defined(NTDDI_WIN10_VB) && (NTDDI_VERSION >= NTDDI_WIN10_VB)
     /* ExAllocatePool2 zero-initializes non-paged, non-executable memory. */
     return (PPROXLYN_REDIRECT_CONTEXT)ExAllocatePool2(
         POOL_FLAG_NON_PAGED,
@@ -152,11 +152,12 @@ ProxlynRegisterCallouts(
     }
 
     /* Register IPv4 ALE Connect Redirect Callout. */
+    /* FwpsFlowAssociateContext0 is unsupported at ALE_CONNECT_REDIRECT_V4, so leave flowDeleteFn NULL. */
     RtlZeroMemory(&calloutV4, sizeof(FWPS_CALLOUT1));
     calloutV4.calloutKey   = PROXLYN_ALE_CONNECT_REDIRECT_CALLOUT_V4_GUID;
     calloutV4.classifyFn   = ProxlynAleConnectRedirectClassifyV4;
     calloutV4.notifyFn     = ProxlynAleConnectRedirectNotifyV4;
-    calloutV4.flowDeleteFn = ProxlynAleConnectRedirectFlowDeleteV4;
+    calloutV4.flowDeleteFn = NULL;
 
     status = FwpsCalloutRegister1(wdmDevice, &calloutV4, &devContext->CalloutIdV4);
     if (!NT_SUCCESS(status)) {
@@ -168,11 +169,12 @@ ProxlynRegisterCallouts(
     }
 
     /* Register IPv6 ALE Connect Redirect Callout. */
+    /* FwpsFlowAssociateContext0 is unsupported at ALE_CONNECT_REDIRECT_V6, so leave flowDeleteFn NULL. */
     RtlZeroMemory(&calloutV6, sizeof(FWPS_CALLOUT1));
     calloutV6.calloutKey   = PROXLYN_ALE_CONNECT_REDIRECT_CALLOUT_V6_GUID;
     calloutV6.classifyFn   = ProxlynAleConnectRedirectClassifyV6;
     calloutV6.notifyFn     = ProxlynAleConnectRedirectNotifyV6;
-    calloutV6.flowDeleteFn = ProxlynAleConnectRedirectFlowDeleteV6;
+    calloutV6.flowDeleteFn = NULL;
 
     status = FwpsCalloutRegister1(wdmDevice, &calloutV6, &devContext->CalloutIdV6);
     if (!NT_SUCCESS(status)) {
@@ -204,26 +206,49 @@ ProxlynUnregisterCallouts(
     _Inout_ PDEVICE_CONTEXT devContext
 )
 {
+    NTSTATUS status = STATUS_SUCCESS;
+    NTSTATUS firstError = STATUS_SUCCESS;
+
     if (devContext == NULL) {
         return STATUS_SUCCESS;
     }
 
     if (devContext->CalloutIdV4 != 0) {
-        FwpsCalloutUnregisterById0(devContext->CalloutIdV4);
-        devContext->CalloutIdV4 = 0;
+        status = FwpsCalloutUnregisterById0(devContext->CalloutIdV4);
+        if (NT_SUCCESS(status)) {
+            devContext->CalloutIdV4 = 0;
+        } else {
+            KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
+                "[ProxlynDrv] FwpsCalloutUnregisterById0 (V4 ID: %u) failed with status 0x%08X\n",
+                devContext->CalloutIdV4, status));
+            if (NT_SUCCESS(firstError)) {
+                firstError = status;
+            }
+        }
     }
 
     if (devContext->CalloutIdV6 != 0) {
-        FwpsCalloutUnregisterById0(devContext->CalloutIdV6);
-        devContext->CalloutIdV6 = 0;
+        status = FwpsCalloutUnregisterById0(devContext->CalloutIdV6);
+        if (NT_SUCCESS(status)) {
+            devContext->CalloutIdV6 = 0;
+        } else {
+            KdPrintEx((DPFLTR_IHVNETWORK_ID, DPFLTR_ERROR_LEVEL,
+                "[ProxlynDrv] FwpsCalloutUnregisterById0 (V6 ID: %u) failed with status 0x%08X\n",
+                devContext->CalloutIdV6, status));
+            if (NT_SUCCESS(firstError)) {
+                firstError = status;
+            }
+        }
     }
 
-    if (devContext->RedirectHandle != NULL) {
+    /* Destroy redirect handle only after both callouts have unregistered cleanly. */
+    if (devContext->CalloutIdV4 == 0 && devContext->CalloutIdV6 == 0 &&
+        devContext->RedirectHandle != NULL) {
         FwpsRedirectHandleDestroy0(devContext->RedirectHandle);
         devContext->RedirectHandle = NULL;
     }
 
-    return STATUS_SUCCESS;
+    return firstError;
 }
 
 /* ========================================================================= */
@@ -321,15 +346,19 @@ ProxlynAleConnectRedirectClassifyV4(
     }
 
     /* Multi-Tier Loop Prevention - Step 2: Process ID Exemption. */
-    if (inMetaValues != NULL &&
-        FWPS_IS_METADATA_FIELD_PRESENT(inMetaValues, FWPS_METADATA_FIELD_PROCESS_ID)) {
-        originatingPid = (UINT32)inMetaValues->processId;
+    if (inMetaValues == NULL ||
+        !FWPS_IS_METADATA_FIELD_PRESENT(inMetaValues, FWPS_METADATA_FIELD_PROCESS_ID)) {
+        /* Fail open when PID metadata is unavailable so proxyPid exemption cannot be bypassed. */
+        InterlockedIncrement64(&devContext->TotalBypasses);
+        return;
+    }
 
-        /* Exempt system idle/kernel processes (PID <= 4) and Proxlyn's proxy service. */
-        if (originatingPid <= 4 || originatingPid == proxyPid) {
-            InterlockedIncrement64(&devContext->TotalBypasses);
-            return;
-        }
+    originatingPid = (UINT32)inMetaValues->processId;
+
+    /* Exempt system idle/kernel processes (PID <= 4) and Proxlyn's proxy service. */
+    if (originatingPid <= 4 || originatingPid == proxyPid) {
+        InterlockedIncrement64(&devContext->TotalBypasses);
+        return;
     }
 
     remoteAddr = (SOCKADDR_IN*)&connectRequest->remoteAddressAndPort;
@@ -423,8 +452,12 @@ ProxlynAleConnectRedirectClassifyV4(
         classifyOut->rights &= ~FWPS_RIGHT_ACTION_WRITE;
     }
 
+    /*
+     * ActiveRedirects is intentionally not incremented here because
+     * FwpsFlowAssociateContext0 is unsupported at ALE_CONNECT_REDIRECT_V4;
+     * flow-closure tracking is deferred to TASK-M5-03.
+     */
     InterlockedIncrement64(&devContext->TotalRedirects);
-    InterlockedIncrement(&devContext->ActiveRedirects);
 }
 
 /* ========================================================================= */
@@ -521,14 +554,18 @@ ProxlynAleConnectRedirectClassifyV6(
     }
 
     /* Multi-Tier Loop Prevention - Step 2: Process ID Exemption. */
-    if (inMetaValues != NULL &&
-        FWPS_IS_METADATA_FIELD_PRESENT(inMetaValues, FWPS_METADATA_FIELD_PROCESS_ID)) {
-        originatingPid = (UINT32)inMetaValues->processId;
+    if (inMetaValues == NULL ||
+        !FWPS_IS_METADATA_FIELD_PRESENT(inMetaValues, FWPS_METADATA_FIELD_PROCESS_ID)) {
+        /* Fail open when PID metadata is unavailable so proxyPid exemption cannot be bypassed. */
+        InterlockedIncrement64(&devContext->TotalBypasses);
+        return;
+    }
 
-        if (originatingPid <= 4 || originatingPid == proxyPid) {
-            InterlockedIncrement64(&devContext->TotalBypasses);
-            return;
-        }
+    originatingPid = (UINT32)inMetaValues->processId;
+
+    if (originatingPid <= 4 || originatingPid == proxyPid) {
+        InterlockedIncrement64(&devContext->TotalBypasses);
+        return;
     }
 
     remoteAddr6 = (SOCKADDR_IN6*)&connectRequest->remoteAddressAndPort;
@@ -539,8 +576,9 @@ ProxlynAleConnectRedirectClassifyV6(
     originalPort = remoteAddr6->sin6_port;
     RtlCopyMemory(&originalIp6, &remoteAddr6->sin6_addr, sizeof(IN6_ADDR));
 
-    /* Multi-Tier Loop Prevention - Step 3: Exempt IPv6 loopback (::1). */
-    if (IN6_IS_ADDR_LOOPBACK(&originalIp6)) {
+    /* Multi-Tier Loop Prevention - Step 3: Exempt IPv6 loopback (::1) and v4-mapped 127.0.0.0/8. */
+    if (IN6_IS_ADDR_LOOPBACK(&originalIp6) ||
+        (IN6_IS_ADDR_V4MAPPED(&originalIp6) && originalIp6.u.Byte[12] == 0x7F)) {
         InterlockedIncrement64(&devContext->TotalBypasses);
         return;
     }
@@ -619,8 +657,12 @@ ProxlynAleConnectRedirectClassifyV6(
         classifyOut->rights &= ~FWPS_RIGHT_ACTION_WRITE;
     }
 
+    /*
+     * ActiveRedirects is intentionally not incremented here because
+     * FwpsFlowAssociateContext0 is unsupported at ALE_CONNECT_REDIRECT_V6;
+     * flow-closure tracking is deferred to TASK-M5-03.
+     */
     InterlockedIncrement64(&devContext->TotalRedirects);
-    InterlockedIncrement(&devContext->ActiveRedirects);
 }
 
 /* ========================================================================= */
