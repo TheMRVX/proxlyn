@@ -10,7 +10,7 @@ All tasks **must** be executed using isolated worktrees (`.worktrees/<issue-id>-
 
 - **Milestone 1 (Completed):** Workspace layout (`proxlyn-core`, `proxlyn-cli`), `TargetAddr`, `ProxyError`, `ProxyConfig`, `ProxySecret` (zero-on-drop + redacted `Debug`), RFC 1928/1929 `Socks5Client`, interactive/stdin CLI auth, and deterministic mock SOCKS5 integration tests.
 - **Milestone 2 (Completed):** Deterministic sequential `RuleEngine`, `DestinationIdentity` (`IntentionalIp` vs `MissingHostname`), `HostnameObservation` trust boundaries, `ApplicationIdentity`, `ProxyRegistry`, atomic config validation, and `decide_proxy_failure`.
-- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), `TASK-M4-01` ([`#38`](https://github.com/TheMRVX/proxlyn/issues/38)), `TASK-M4-02` ([`#78`](https://github.com/TheMRVX/proxlyn/issues/78)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), and `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)) have since been completed (see Section 3).
+- **Subsequent Completed Tasks:** Milestone 3 (`TASK-M3-01`..`03`), Milestone 4 (`TASK-M4-01` [`#38`](https://github.com/TheMRVX/proxlyn/issues/38), `TASK-M4-02` [`#78`](https://github.com/TheMRVX/proxlyn/issues/78), `TASK-M4-03` [`#80`](https://github.com/TheMRVX/proxlyn/issues/80)), `TASK-M5-01` ([`#39`](https://github.com/TheMRVX/proxlyn/issues/39)), and `TASK-M6-01` ([`#33`](https://github.com/TheMRVX/proxlyn/issues/33)) have since been completed (see Section 3).
 
 ---
 
@@ -152,8 +152,8 @@ flowchart TD
   - Forward bidirectional traffic via `tokio::io::copy_bidirectional` with clean half-close and bounded idle timeouts.
 - **Verification:** In-process mock tests verifying `Direct`, `Block`, `Proxy(SOCKS5)`, `Proxy(HTTP CONNECT)`, and `FailClosed` fallback without needing the kernel driver loaded.
 
-#### `TASK-M4-03`: Implement DNS Observation & Synthetic IP Correlation (`198.18.0.0/15`)
-- **Status:** `TODO`
+#### `TASK-M4-03` (**Issue [`#80`](https://github.com/TheMRVX/proxlyn/issues/80)**): Implement DNS Observation & Synthetic IP Correlation (`198.18.0.0/15`)
+- **Status:** `DONE` (Implemented in `crates/proxlyn-router/src/dns_correlator.rs`, Issue [`#80`](https://github.com/TheMRVX/proxlyn/issues/80))
 - **Issue Template:** `feat(dns): implement DNS proxy synthetic IP mapping and hostname correlation`
 - **Labels:** `type:feature`, `area:core`, `priority:p1`
 - **Depends On:** `TASK-M4-02`

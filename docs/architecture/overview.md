@@ -64,7 +64,8 @@ Proxlyn is a native Windows application-level proxy router designed to intercept
 
 ### Proxlyn Router (`crates/proxlyn-router`)
 - `#![deny(unsafe_code)]` local loopback TCP router and bidirectional async relay bridging `proxlyn-core` and `proxlyn-windows` ([technical spec](../specs/loopback-router-technical-spec.md)).
-- Supports optional dual-bind (`127.0.0.1` and `[::1]`), `Semaphore`-bounded concurrency, graceful shutdown, short-locked `std::sync::RwLock<RuleEngine>` atomic reloads, pre-connect `TcpSocket` WFP redirect-record tagging via `RedirectRuntime`, pluggable `DestinationResolver` (seam for DNS correlation), fixed 16 KiB per-direction relay buffers with activity-resetting idle timeout, and fail-closed rejection when redirect metadata is absent.
+- Supports optional dual-bind (`127.0.0.1` and `[::1]`), `Semaphore`-bounded concurrency, graceful shutdown, short-locked `std::sync::RwLock<RuleEngine>` atomic reloads, pre-connect `TcpSocket` WFP redirect-record tagging via `RedirectRuntime`, pluggable `DestinationResolver`, fixed 16 KiB per-direction relay buffers with activity-resetting idle timeout, and fail-closed rejection when redirect metadata is absent.
+- Includes `DnsCorrelator` (RFC 2544 `198.18.0.0/15` synthetic carrier IP allocator with bounded LRU + TTL eviction implementing `DestinationResolver`) and `DnsProxyServer` (compact RFC 1035 loopback UDP responder) to correlate domain rules and forward `TargetAddr::Domain` upstream ([DNS spec](../specs/dns-synthetic-ip-spec.md)).
 
 ### Proxlyn CLI (`crates/proxlyn-cli`)
 - Lightweight command-line utility for manual verification, proxy diagnostics, and automated testing fixtures.
