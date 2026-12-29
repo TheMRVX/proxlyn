@@ -372,7 +372,7 @@ fn run_cred_set(
         .set_proxy_password(proxy_id, username, secret)
         .map_err(|e| format!("Failed to store credential for proxy '{proxy_id}': {e}"))?;
     Ok(format!(
-        "[SUCCESS] Stored credential for proxy '{proxy_id}' (user: '{username}')."
+        "[SUCCESS] Stored credential for proxy '{proxy_id}'."
     ))
 }
 
@@ -394,9 +394,9 @@ fn run_cred_delete(store: &CredentialManagerStore, proxy_id: &str) -> Result<Str
 fn run_cred_status(store: &CredentialManagerStore, proxy_id: &str) -> Result<String, String> {
     validate_non_empty("Proxy ID", proxy_id)?;
     match store.get_proxy_password(proxy_id) {
-        Ok(Some((username, _secret))) => Ok(format!(
-            "[FOUND] Credential exists for proxy '{proxy_id}' (user: '{username}')."
-        )),
+        Ok(Some((_username, _secret))) => {
+            Ok(format!("[FOUND] Credential exists for proxy '{proxy_id}'."))
+        }
         Ok(None) => Ok(format!(
             "[NOT FOUND] No credential stored for proxy '{proxy_id}'."
         )),
@@ -1215,12 +1215,15 @@ mod tests {
 
         let stored = run_cred_set(&store, &proxy_id, "alice", &secret).unwrap();
         assert!(stored.contains("[SUCCESS]"));
-        assert!(stored.contains("alice"));
+        assert!(!stored.contains("alice"));
         assert!(!stored.contains(&token));
+
+        let (stored_user, _) = store.get_proxy_password(&proxy_id).unwrap().unwrap();
+        assert_eq!(stored_user, "alice");
 
         let found = run_cred_status(&store, &proxy_id).unwrap();
         assert!(found.contains("[FOUND]"));
-        assert!(found.contains("alice"));
+        assert!(!found.contains("alice"));
         assert!(!found.contains(&token));
 
         let deleted = run_cred_delete(&store, &proxy_id).unwrap();
