@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
 ### Added
 - WDK NuGet CI workflow (`.github/workflows/driver-wdk.yml`, `driver/ProxlynDrv/packages.config`, `driver/ProxlynDrv/Directory.Build.props`) building `ProxlynDrv.sys` (`Debug|x64` and `Release|x64`) with `/W4 /WX` and PREfast `/analyze` on `windows-latest`, companion `ALE_FLOW_ESTABLISHED_V4/V6` flow-closure tracking (`PROXLYN_TRACKED_FLOW_CONTEXT`, pairing `ProxlynWatchdogTryEnterRedirect`/`OnRedirectComplete` and `ActiveRedirects` with zero heap allocation), `RedirectFlags` `u64` ABI reconciliation in `crates/proxlyn-windows` matching `shared_abi.h`, and release packaging for both `proxlyn-cli.exe` and `proxlyn-service.exe` in `.github/workflows/release.yml` (#92).
 - Management subcommands in `proxlyn-cli` (`profile validate <path>`, `cred set|delete|status <proxy-id>`, and `service ping|status|reload|telemetry [--pipe-name <pipe>]`) with secret-safe password resolution (`ADR-0003`), Tier 1/Tier 2 tests (`AC-CLI-001`–`AC-CLI-010`), and `docs/specs/management-cli-spec.md` (#88).
@@ -94,7 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Added secure proxy password fallback via `PROXLYN_PROXY_PASSWORD` environment variable and security warnings when credentials are provided as command-line arguments (#12).
 
-[Unreleased]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...HEAD
+[Unreleased]: https://github.com/TheMRVX/proxlyn/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...v1.0.0
 [0.3.0-beta.1]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-alpha.1...v0.3.0-beta.1
 [0.3.0-alpha.1]: https://github.com/TheMRVX/proxlyn/compare/v0.2.0-alpha.1...v0.3.0-alpha.1
 [0.2.0-alpha.1]: https://github.com/TheMRVX/proxlyn/compare/v0.1.0-alpha.1...v0.2.0-alpha.1

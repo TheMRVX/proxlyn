@@ -29,11 +29,11 @@ Proxlyn aims to send the TCP traffic of selected Windows applications through up
 | Rule engine (application, IP/CIDR, domain, port; first match wins) | Working, tested in CI with declarative TOML profile loader, `profile validate` CLI, & atomic reload (`proxlyn-core`) |
 | Credential storage (Credential Manager and DPAPI backends) | Working (library + `proxlyn-cli cred set/delete/status` for Credential Manager) |
 | WFP redirect context / IOCTL wrappers | Working (library) |
-| Kernel callout driver (`ProxlynDrv.sys`) | Scaffold; does not redirect traffic; no signed build published |
+| Kernel callout driver (`ProxlynDrv.sys`) | Implemented (`ALE_CONNECT_REDIRECT_V4/V6`, `ALE_FLOW_ESTABLISHED_V4/V6`, fail-safe watchdog); builds cleanly in GitHub WDK CI (`/W4 /WX`, PREfast `/analyze`); unsigned — live VM validation required |
 | Local loopback router & bidirectional TCP relay (`proxlyn-router`) | Working, tested in CI with mock runtime (no kernel driver required) |
 | DNS synthetic IP correlator & loopback UDP responder (`198.18.0.0/15`) | Working, tested in CI (`proxlyn-router`); not yet wired to Windows service / adapter DNS |
 | Windows service runner, BFE manager & Named Pipe IPC (`proxlyn-service`) | Implemented, tested in CI with mocked BFE/driver (`--console --mock-wfp`) and `proxlyn-cli service` IPC commands; live traffic redirection awaits kernel callouts |
-| Transparent kernel redirection | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
+| Transparent kernel redirection | Driver callouts & watchdog implemented and WDK-CI verified; awaits isolated VM Driver Verifier runbook & signing |
 
 ## Limitations
 

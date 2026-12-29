@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-cli"
-version = "0.3.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "clap",
  "proxlyn-core",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-core"
-version = "0.3.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-router"
-version = "0.3.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "proxlyn-core",
  "proxlyn-windows",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-secrets"
-version = "0.3.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "proxlyn-core",
  "thiserror",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-service"
-version = "0.3.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "clap",
  "proxlyn-core",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "proxlyn-windows"
-version = "0.3.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "proxlyn-core",
  "thiserror",
