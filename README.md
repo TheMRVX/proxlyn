@@ -31,14 +31,15 @@ Proxlyn aims to send the TCP traffic of selected Windows applications through up
 | WFP redirect context / IOCTL wrappers | Working (library) |
 | Kernel callout driver (`ProxlynDrv.sys`) | Scaffold; does not redirect traffic; no signed build published |
 | Local loopback router & bidirectional TCP relay (`proxlyn-router`) | Working, tested in CI with mock runtime (no kernel driver required) |
-| Transparent redirection, DNS synthetic IP mapping, Windows service | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
+| DNS synthetic IP correlator & loopback UDP responder (`198.18.0.0/15`) | Working, tested in CI (`proxlyn-router`); not yet wired to Windows service / adapter DNS |
+| Transparent redirection, Windows service | Not implemented (see [roadmap](docs/engineering/MVP_TASK_PLAN.md)) |
 
 ## Limitations
 
 - **No anonymity or leak-resistance guarantee.** Privacy depends on the upstream proxy, DNS policy, and the interception layer.
 - **TCP only.** UDP is not intercepted, including DNS over UDP and QUIC/HTTP3, so that traffic bypasses the proxy.
 - **Fail-open by design.** If the user-mode service crashes or stops, the driver is designed ([ADR-0002](docs/architecture/adr/ADR-0002-windows-filtering-platform-interception-and-loop-prevention.md)) to bypass rather than block the system network. Traffic that should have been proxied then leaves directly and exposes your real IP. This differs from the rule engine's `FailClosed` policy, which only covers ambiguous destinations and proxy errors.
-- **Domain rules in transparent mode.** The WFP redirect layer sees IP addresses only. Hostname correlation via synthetic DNS IPs (`198.18.0.0/15`) is planned for Milestone 4. Until then, an IP shared by several sites is never matched against a domain rule by mistake (`DestinationIdentity` / `HostnameProvenance`).
+- **Domain rules in transparent mode.** The WFP redirect layer sees IP addresses only. Hostname correlation via synthetic DNS IPs (`198.18.0.0/15`) is implemented as a library component in `proxlyn-router` (`DnsCorrelator` / `DnsProxyServer`), pending integration into `proxlyn-service` and the kernel driver. Uncorrelated or expired synthetic IPs fail closed as `MissingHostname` rather than matching a domain rule by mistake or dialing `198.18.0.0/15` directly.
 - **Application-path rules are routing policy, not a security boundary.** A hostile local process can evade them, for example by renaming a binary.
 - **Machine-scoped DPAPI.** `DpapiStore` uses `CRYPTPROTECT_LOCAL_MACHINE`, so other users and processes on the same machine may be able to decrypt blobs unless extra entropy or ACLs are applied. Credential Manager entries are scoped to the user. `zeroize` is best-effort and does not cover swap, crash dumps, or copies made by the runtime. See [SECURITY.md](SECURITY.md).
 - **Platform.** Windows 10 (21H2+) or Windows 11, x64 only; ARM64 is not supported. CI runs on GitHub-hosted `windows-latest` (Windows Server), so client editions are not covered by CI. Windows 10 reached end of support on 14 October 2025.

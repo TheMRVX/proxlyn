@@ -6,10 +6,16 @@
 #![deny(missing_docs)]
 #![deny(unsafe_code)]
 
+pub mod dns_correlator;
 pub mod relay;
 pub mod router;
 pub mod runtime;
 
+pub use dns_correlator::{
+    is_synthetic_ip, DnsCorrelator, DnsCorrelatorConfig, DnsCorrelatorError, DnsProxyHandle,
+    DnsProxyServer, SyntheticLookup, MAX_SYNTHETIC_HOSTS, SYNTHETIC_PREFIX_BASE,
+    SYNTHETIC_PREFIX_MASK,
+};
 pub use relay::{relay_bidirectional, RelayStats, RELAY_BUFFER_SIZE};
 pub use router::{LoopbackRouter, RouterConfig, RouterError, RouterHandle};
 #[cfg(windows)]

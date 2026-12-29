@@ -16,6 +16,7 @@ use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use crate::dns_correlator::is_synthetic_ip;
 use crate::relay::{relay_bidirectional, RelayStats};
 use crate::runtime::{DestinationResolver, RedirectRuntime};
 
@@ -76,6 +77,10 @@ pub enum RouterError {
     /// A rule resolved to a proxy ID not present in [`RuleEngine`]'s registry.
     #[error("Referenced proxy ID {0} is not registered")]
     UnknownProxy(u32),
+
+    /// Refused to dial a synthetic carrier IP (`198.18.0.0/15`) directly without a real target address.
+    #[error("Cannot connect directly to unresolvable synthetic IP {0}")]
+    UnresolvableSyntheticIp(SocketAddr),
 
     /// Failed to resolve a domain-based upstream proxy server address.
     #[error("Failed to resolve upstream proxy address '{addr}': {reason}")]
@@ -412,9 +417,11 @@ where
             return Err(RouterError::Blocked { rule: matched_rule });
         }
         RuleAction::Direct => {
+            let resolved_target =
+                resolve_direct_target(&destination, direct_target, config.connect_timeout).await?;
             connect_with_timeout(
                 &runtime,
-                direct_target,
+                resolved_target,
                 &metadata.redirect_records,
                 config.connect_timeout,
             )
@@ -462,9 +469,15 @@ where
                             ));
                         }
                         RuleAction::Direct => {
+                            let resolved_target = resolve_direct_target(
+                                &destination,
+                                direct_target,
+                                config.connect_timeout,
+                            )
+                            .await?;
                             connect_with_timeout(
                                 &runtime,
-                                direct_target,
+                                resolved_target,
                                 &metadata.redirect_records,
                                 config.connect_timeout,
                             )
@@ -503,6 +516,34 @@ fn build_tunnel_target(
         let ip = destination.ip().unwrap_or_else(|| fallback_addr.ip());
         Ok(TargetAddr::Ip(SocketAddr::new(ip, destination.port())))
     }
+}
+
+async fn resolve_direct_target(
+    destination: &proxlyn_core::DestinationIdentity,
+    direct_target: SocketAddr,
+    connect_timeout: Duration,
+) -> Result<SocketAddr, RouterError> {
+    if !is_synthetic_ip(direct_target.ip()) {
+        return Ok(direct_target);
+    }
+
+    let Some(host) = destination.trusted_hostname() else {
+        return Err(RouterError::UnresolvableSyntheticIp(direct_target));
+    };
+
+    let lookup_str = format!("{host}:{}", direct_target.port());
+    let resolved = timeout(connect_timeout, lookup_host(lookup_str.as_str()))
+        .await
+        .map_err(|_| RouterError::Timeout { stage: "connect" })?
+        .map_err(|_| RouterError::UnresolvableSyntheticIp(direct_target))?;
+
+    for addr in resolved {
+        if !is_synthetic_ip(addr.ip()) {
+            return Ok(addr);
+        }
+    }
+
+    Err(RouterError::UnresolvableSyntheticIp(direct_target))
 }
 
 async fn resolve_proxy_addr(
