@@ -19,6 +19,7 @@
 #include <fwpmk.h>
 
 #include "shared_abi.h"
+#include "watchdog.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -68,6 +69,7 @@ typedef struct _DEVICE_CONTEXT {
     volatile LONG64 TotalRedirects;
     volatile LONG64 TotalBypasses;
     WDFSPINLOCK     ConfigLock;
+    PROXLYN_WATCHDOG_STATE Watchdog;
 } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
 
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, ProxlynGetDeviceContext)
@@ -90,6 +92,10 @@ EVT_WDF_DRIVER_DEVICE_ADD ProxlynEvtDeviceAdd;
 EVT_WDF_DRIVER_UNLOAD ProxlynEvtDriverUnload;
 
 EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL ProxlynEvtIoDeviceControl;
+
+EVT_WDF_DEVICE_FILE_CREATE ProxlynEvtDeviceFileCreate;
+
+EVT_WDF_FILE_CLOSE ProxlynEvtFileClose;
 
 #ifdef __cplusplus
 }

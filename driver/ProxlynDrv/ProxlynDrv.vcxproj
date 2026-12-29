@@ -102,10 +102,12 @@
     <ClInclude Include="callout.h" />
     <ClInclude Include="driver.h" />
     <ClInclude Include="shared_abi.h" />
+    <ClInclude Include="watchdog.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="callout.c" />
     <ClCompile Include="driver.c" />
+    <ClCompile Include="watchdog.c" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

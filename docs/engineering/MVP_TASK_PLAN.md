@@ -207,8 +207,8 @@ flowchart TD
     4. Never double-free `localRedirectContext` after `FwpsApplyModifiedLayerData0` succeeds; free only on error paths before apply.
 - **Verification:** WDK build + Static Driver Verifier / Code Analysis (`/analyze`) + ABI size/offset verification test.
 
-#### `TASK-M5-03`: Implement Emergency Watchdog Fail-Safe & Isolated Driver Test Guide
-- **Status:** `TODO`
+#### `TASK-M5-03` (**Issue [`#87`](https://github.com/TheMRVX/proxlyn/issues/87)**): Implement Emergency Watchdog Fail-Safe & Isolated Driver Test Guide
+- **Status:** `DONE` (Implemented in Issue [`#87`](https://github.com/TheMRVX/proxlyn/issues/87); WDK `/W4 /WX` `/analyze` build and VM checklist pending WDK-equipped environment)
 - **Issue Template:** `feat(driver): implement fail-safe watchdog bypass and VM test-signing runbook`
 - **Labels:** `type:feature`, `area:driver`, `priority:p1`
 - **Depends On:** `TASK-M5-02`

@@ -58,6 +58,6 @@ stateDiagram-v2
 > [!NOTE]
 > Automated kernel-mode tests require the Windows Driver Kit (WDK) toolchain and an isolated Windows VM. Current validation covers standalone header/contract review only; host-shim and VM verification remain deferred under `T-05` / `T-06`.
 
-## 5. Integration Scope (Deferred)
+## 5. Integration Scope
 
-Integration wiring into `driver/ProxlynDrv/driver.{h,c}`, `callout.c`, `ProxlynDrv.vcxproj`, `CHANGELOG.md`, and `docs/engineering/MVP_TASK_PLAN.md` is executed separately after parallel completion of `TASK-M5-02` and `TASK-M5-03`.
+Wired into `driver/ProxlynDrv/driver.{h,c}` (`DEVICE_CONTEXT.Watchdog`, `ProxlynWatchdogInit`, `ProxlynEvtDeviceFileCreate`/`ProxlynEvtFileClose`, and heartbeat refresh on valid control IOCTLs), `driver/ProxlynDrv/callout.c` (fail-open `ProxlynWatchdogShouldBypass` guard on `ALE_CONNECT_REDIRECT_V4/V6`), `driver/ProxlynDrv/ProxlynDrv.vcxproj`, `driver/README.md`, `CHANGELOG.md`, and `docs/engineering/MVP_TASK_PLAN.md`. Pairing `ProxlynWatchdogTryEnterRedirect` / `ProxlynWatchdogOnRedirectComplete` with a companion flow-closure layer (e.g., `FWPM_LAYER_ALE_ENDPOINT_CLOSURE_V4/V6`) remains deferred so `PendingRedirects` never leaks monotonically.
