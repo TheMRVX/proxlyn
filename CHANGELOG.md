@@ -96,8 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Added secure proxy password fallback via `PROXLYN_PROXY_PASSWORD` environment variable and security warnings when credentials are provided as command-line arguments (#12).
 
-[Unreleased]: https://github.com/TheMRVX/proxlyn/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...v1.0.0
+[Unreleased]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...HEAD
+[1.0.0]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-beta.1...main
 [0.3.0-beta.1]: https://github.com/TheMRVX/proxlyn/compare/v0.3.0-alpha.1...v0.3.0-beta.1
 [0.3.0-alpha.1]: https://github.com/TheMRVX/proxlyn/compare/v0.2.0-alpha.1...v0.3.0-alpha.1
 [0.2.0-alpha.1]: https://github.com/TheMRVX/proxlyn/compare/v0.1.0-alpha.1...v0.2.0-alpha.1
