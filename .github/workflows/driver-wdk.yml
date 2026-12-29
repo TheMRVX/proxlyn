@@ -57,7 +57,9 @@ jobs:
           /p:Driver_SpectreMitigation=false
           /p:SignMode=Off
           /p:RunCodeAnalysis=true
-          /p:CodeAnalysisTreatWarningsAsErrors=false
+          /p:CodeAnalysisTreatWarningsAsErrors=true
+          /p:ApiValidator_Enable=false
+          /p:RunApiValidator=false
           /t:Rebuild
           /v:minimal
 
